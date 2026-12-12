@@ -21,9 +21,14 @@ jobs:
             agent
             gateway
             hermes_cli
+            hermes_platform
+            persistence
+            plugins
+            pm
+            providers
+            session_rules
             tools
             utils
-            plugins
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.14'
