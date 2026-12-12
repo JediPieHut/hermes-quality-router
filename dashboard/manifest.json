@@ -1,0 +1,10 @@
+{
+  "name": "quality-router",
+  "label": "Quality router",
+  "description": "Per-chat model routing switches and status for the desktop app.",
+  "icon": "Route",
+  "version": "0.1.0",
+  "tab": { "path": "/quality-router", "hidden": true },
+  "slots": [],
+  "api": "plugin_api.py"
+}

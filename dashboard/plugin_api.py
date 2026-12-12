@@ -1,0 +1,181 @@
+"""Quality router API, mounted by Hermes at /api/plugins/quality-router/.
+
+Default profile only. Reads state.db read-only; writes only via store.py.
+Sibling modules are loaded by path, with no sys.path change.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from types import ModuleType
+
+from hermes_constants import get_hermes_home
+
+try:
+    from fastapi import APIRouter, Request
+    from fastapi.concurrency import run_in_threadpool
+    from fastapi.responses import JSONResponse
+except Exception:  # pragma: no cover
+    APIRouter = None
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = "_quality_router_api_" + hashlib.sha256(str(ROOT).encode()).hexdigest()
+SLOTS = ("claude", "fable", "gpt", "session")
+MAX_SID = 200
+MAX_EVENTS = 12
+
+
+class ApiError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+def _sibling(name):
+    package = ModuleType(PACKAGE)
+    package.__path__ = [str(ROOT)]
+    sys.modules.setdefault(PACKAGE, package)
+    return importlib.import_module(f"{PACKAGE}.{name}")
+
+
+def _is_default():
+    try:
+        from hermes_constants import get_default_hermes_root
+        return Path(get_hermes_home()).resolve() == Path(get_default_hermes_root()).resolve()
+    except Exception:
+        return False
+
+
+def _state_db():
+    p = Path(get_hermes_home()) / "state.db"
+    return sqlite3.connect(f"{p.as_uri()}?mode=ro", uri=True, timeout=5)
+
+
+def _check(sid):
+    if not _is_default():
+        raise ApiError(404, "Default profile only")
+    if not isinstance(sid, str) or not sid or len(sid) > MAX_SID:
+        raise ApiError(400, "Missing session")
+    try:
+        db = _state_db()
+        try:
+            found = db.execute("select 1 from sessions where id=?", (sid,)).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        found = None
+    if not found:
+        raise ApiError(404, "Unknown session")
+    return sid
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _usage():
+    out = {k: {"used": None, "reset": None} for k in SLOTS}
+    out["openrouter"] = {"used": None, "limit": 25}
+    try:
+        snap = _sibling("meters").snapshot()
+        for k in SLOTS:
+            s = snap.get(k) or {}
+            out[k] = {"used": _num(s.get("used")), "reset": _num(s.get("reset"))}
+        o = snap.get("openrouter") or {}
+        out["openrouter"] = {"used": _num(o.get("used")), "limit": _num(o.get("limit")) or 25}
+    except Exception:
+        pass
+    return out
+
+
+def _sample_time():
+    """Timestamp of the latest meter sample, from meters.json, or None."""
+    try:
+        with open(_sibling("meters")._data_dir() / "meters.json", "rb") as f:
+            at = json.loads(f.read(1 << 20)).get("at")
+        return _num(at)
+    except Exception:
+        return None
+
+
+def _runs(sid):
+    try:
+        db = _state_db()
+        try:
+            rows = db.execute(
+                "select started_at, ended_at, api_call_count, model, billing_provider, cost_status,"
+                " estimated_cost_usd, actual_cost_usd from sessions where source='subagent'"
+                " and parent_session_id=? order by started_at desc limit ?", (sid, MAX_EVENTS)).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for start, end, calls, model, billing, cost_status, est, act in rows:
+        paid = billing == "openrouter"
+        cost = _num(act if act is not None else est) if paid else None
+        n = calls or 0
+        out.append({"at": start, "requested": None, "chosen": None, "model": model,
+                    "status": ("ran" if n else "unavailable") if end else "running",
+                    "reason": f"{n} call{'' if n == 1 else 's'}" + (f", cost {cost_status}" if paid and cost_status else ""),
+                    "cost": cost})
+    return out
+
+
+def _view(sid, store):
+    c = store.current(sid)
+    metered = _sibling("spend").metered_enabled()
+    evs = sorted(store.events(sid, MAX_EVENTS) + _runs(sid), key=lambda e: e["at"] or 0, reverse=True)[:MAX_EVENTS]
+    return {"sid": sid, "selected": c["selected"], "effective": c["effective"],
+            "subscriptions_only": not metered or c["pinned_subs"], "metered_enabled": metered,
+            "reason": c["reason"], "usage": _usage(),
+            "events": evs, "updated": _sample_time()}
+
+
+def status(sid):
+    return _view(_check(sid), _sibling("store"))
+
+
+def set_mode(body):
+    if not isinstance(body, dict):
+        raise ApiError(400, "Invalid body")
+    sid, sel, subs = body.get("sid"), body.get("selected"), body.get("subscriptions_only")
+    if not isinstance(subs, bool) or sel not in ("auto", "everyday", "professional", "exceptional"):
+        raise ApiError(400, "Invalid mode")
+    sid = _check(sid)
+    store = _sibling("store")
+    if not _sibling("spend").metered_enabled():
+        subs = store.current(sid)["pinned_subs"]  # a mode change must not change the stored preference
+    store.set_mode(sid, sel, subs)
+    return _view(sid, store)
+
+
+if APIRouter is not None:
+    router = APIRouter()
+    _H = {"Cache-Control": "no-store"}
+
+    def _reply(fn):
+        try:
+            return JSONResponse(fn(), headers=_H)
+        except ApiError as e:
+            return JSONResponse({"error": e.message}, status_code=e.code, headers=_H)
+        except Exception:
+            return JSONResponse({"error": "Unavailable"}, status_code=500, headers=_H)
+
+    @router.get("/status")
+    def get_status(sid: str = ""):
+        return _reply(lambda: status(sid))
+
+    @router.post("/mode")
+    async def post_mode(request: Request):
+        try:
+            body = json.loads((await request.body())[:4096] or b"null")
+        except ValueError:
+            body = None
+        return await run_in_threadpool(_reply, lambda: set_mode(body))

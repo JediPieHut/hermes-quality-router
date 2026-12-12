@@ -1,0 +1,286 @@
+import fcntl
+import json
+import os
+import stat
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from test_api import load
+
+meters = load()._sibling("meters")
+
+T0 = 1_800_000_000
+SECRET = "fixture-" + "not-a-real-credential"
+
+
+def win(label, used, reset=T0 + 1000):
+    when = datetime.fromtimestamp(reset, timezone.utc) if reset else None
+    return SimpleNamespace(label=label, used_percent=used, reset_at=when)
+
+
+def fake_fetch_factory(calls):
+    def fake(provider):
+        calls.append(provider)
+        if provider == "openai-codex":
+            return SimpleNamespace(windows=[win("Weekly", 40.0)])
+        if provider == "claude-subscription-directsdk-experimental":
+            return SimpleNamespace(windows=[
+                win("Current session", 10.0, T0 + 500),
+                win("Current week", 50.0, T0 + 2000),
+                win("Fable week", 20.0, T0 + 3000),
+            ])
+        raise AssertionError(provider)
+    return fake
+
+
+class MeterCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name) / "plugin-data" / "quality-router"
+        self.clock = [T0]
+        self.calls = []
+        self.or_calls = []
+        self.or_result = {"used": 3.5, "limit": 25}
+        patches = [
+            mock.patch.object(meters, "metered_enabled", return_value=True),
+            mock.patch.object(meters, "_data_dir", lambda: self.dir),
+            mock.patch.object(meters, "_now", lambda: self.clock[0]),
+            mock.patch.object(meters, "_fetch_usage", fake_fetch_factory(self.calls)),
+            mock.patch.object(meters, "_openrouter", self._or),
+            mock.patch.object(meters, "LOCK_WAIT", 0.2),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _or(self):
+        self.or_calls.append(1)
+        if isinstance(self.or_result, Exception):
+            raise self.or_result
+        return self.or_result
+
+
+class SnapshotTests(MeterCase):
+    def test_removing_opt_in_masks_cached_meter_and_only_refreshes_subscriptions(self):
+        self.assertEqual(meters.snapshot()["openrouter"]["used"], 3.5)
+        with mock.patch.object(meters, "metered_enabled", return_value=False):
+            self.assertIsNone(meters.snapshot()["openrouter"]["used"])
+            self.assertGreater(meters.snapshot(force=True)["claude"]["used"], 0)
+            self.assertEqual(self.or_calls, [1])
+
+    def test_shape_and_values(self):
+        s = meters.snapshot()
+        self.assertEqual(set(s), {"claude", "fable", "gpt", "session", "openrouter"})
+        self.assertEqual(s["claude"], {"used": 50.0, "reset": T0 + 2000})
+        self.assertEqual(s["fable"], {"used": 20.0, "reset": T0 + 3000})
+        self.assertEqual(s["session"], {"used": 10.0, "reset": T0 + 500})
+        self.assertEqual(s["gpt"], {"used": 40.0, "reset": T0 + 1000})
+        self.assertEqual(s["openrouter"], {"used": 3.5, "limit": 25})
+        self.assertEqual(sorted(self.calls), ["claude-subscription-directsdk-experimental", "openai-codex"])
+
+    def test_cache_for_five_minutes(self):
+        meters.snapshot()
+        self.clock[0] = T0 + 299
+        meters.snapshot()
+        self.assertEqual(len(self.calls), 2)
+        self.clock[0] = T0 + 301
+        meters.snapshot()
+        self.assertEqual(len(self.calls), 4)
+
+    def test_force_refreshes(self):
+        meters.snapshot()
+        meters.snapshot(force=True)
+        self.assertEqual(len(self.calls), 4)
+
+    def test_cache_file_private_atomic_no_secrets(self):
+        meters.snapshot()
+        f = self.dir / "meters.json"
+        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.dir.stat().st_mode), 0o700)
+        json.loads(f.read_text())
+        leftovers = [p.name for p in self.dir.iterdir() if p.name not in ("meters.json", "meters.lock")]
+        self.assertEqual(leftovers, [])
+
+    def test_missing_readings_are_null(self):
+        with mock.patch.object(meters, "_fetch_usage", lambda p: SimpleNamespace(windows=[win("Weekly", None, None)])):
+            s = meters.snapshot()
+        self.assertEqual(s["gpt"], {"used": None, "reset": None})
+        self.assertEqual(s["claude"], {"used": None, "reset": None})
+        self.assertEqual(s["fable"], {"used": None, "reset": None})
+
+    def test_provider_failure_only_nulls_that_provider(self):
+        def fake(provider):
+            if provider == "openai-codex":
+                raise RuntimeError("boom")
+            return fake_fetch_factory([])(provider)
+        with mock.patch.object(meters, "_fetch_usage", fake):
+            s = meters.snapshot()
+        self.assertEqual(s["gpt"], {"used": None, "reset": None})
+        self.assertEqual(s["claude"]["used"], 50.0)
+
+    def test_none_snapshot_is_null(self):
+        with mock.patch.object(meters, "_fetch_usage", lambda p: None):
+            s = meters.snapshot()
+        self.assertIsNone(s["claude"]["used"])
+
+    def test_never_serves_stale_on_failure(self):
+        meters.snapshot()
+        self.clock[0] = T0 + 1000
+        with mock.patch.object(meters, "_fetch_usage", mock.Mock(side_effect=RuntimeError("down"))):
+            self.or_result = RuntimeError("down")
+            s = meters.snapshot()
+        self.assertIsNone(s["claude"]["used"])
+        self.assertIsNone(s["gpt"]["used"])
+        self.assertIsNone(s["openrouter"]["used"])
+        self.assertEqual(s["openrouter"]["limit"], 25)
+
+    def test_failed_snapshot_retries_soon_but_not_every_call(self):
+        self.or_result = RuntimeError("down")
+        meters.snapshot()
+        n = len(self.or_calls)
+        meters.snapshot()
+        self.assertEqual(len(self.or_calls), n)
+        self.clock[0] = T0 + 120
+        self.or_result = {"used": 1.0, "limit": 25}
+        self.assertEqual(meters.snapshot()["openrouter"]["used"], 1.0)
+
+    def test_corrupt_or_future_cache_is_ignored(self):
+        self.dir.mkdir(parents=True)
+        (self.dir / "meters.json").write_text("{nope")
+        self.assertEqual(meters.snapshot()["claude"]["used"], 50.0)
+        (self.dir / "meters.json").write_text(json.dumps({"at": T0 + 99999, "usage": {"claude": {"used": 1, "reset": 1}}}))
+        self.calls.clear()
+        self.assertEqual(meters.snapshot()["claude"]["used"], 50.0)
+        self.assertTrue(self.calls)
+
+
+class LockTests(MeterCase):
+    def hold(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.dir / "meters.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.addCleanup(os.close, fd)
+
+    def test_contended_lock_is_bounded_and_returns_nulls(self):
+        self.hold()
+        start = time.monotonic()
+        s = meters.snapshot()
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(s["claude"]["used"])
+        self.assertIsNone(s["gpt"]["used"])
+
+    def test_fresh_cache_served_without_lock(self):
+        meters.snapshot()
+        self.calls.clear()
+        self.hold()
+        self.assertEqual(meters.snapshot()["claude"]["used"], 50.0)
+        self.assertEqual(self.calls, [])
+
+    def test_stale_cache_not_served_when_lock_busy(self):
+        meters.snapshot()
+        self.clock[0] = T0 + 1000
+        self.hold()
+        self.assertIsNone(meters.snapshot()["claude"]["used"])
+
+
+class OpenRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        home = Path(self.tmp.name)
+        (home / "quality-router.allow-metered").write_bytes(b"enabled\n")
+        p = mock.patch("hermes_constants.get_hermes_home", return_value=home)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_no_opt_in_does_not_resolve_credentials_or_send(self):
+        with tempfile.TemporaryDirectory() as home, \
+             mock.patch("hermes_constants.get_hermes_home", return_value=Path(home)), \
+             mock.patch.object(meters, "_resolve") as resolve, \
+             mock.patch.object(meters.urllib.request, "urlopen") as urlopen:
+            self.assertEqual(meters._openrouter(), {"used": None, "limit": 25})
+            resolve.assert_not_called()
+            urlopen.assert_not_called()
+
+    def test_marker_requires_exact_token_in_a_regular_non_symlink_file(self):
+        with tempfile.TemporaryDirectory() as home, \
+             mock.patch("hermes_constants.get_hermes_home", return_value=Path(home)):
+            marker = Path(home) / "quality-router.allow-metered"
+            marker.write_bytes(b"enabled\nextra")
+            self.assertFalse(meters.metered_enabled())
+            other = Path(home) / "elsewhere"
+            other.write_bytes(b"enabled\n")
+            marker.unlink()
+            marker.symlink_to(other)
+            self.assertFalse(meters.metered_enabled())
+
+    def fake_urlopen(self, payload, seen):
+        class Resp:
+            def __enter__(s):
+                return s
+            def __exit__(s, *a):
+                return False
+            def read(s):
+                return json.dumps(payload).encode()
+        def opener(req, timeout=None):
+            seen.append((req.full_url, dict(req.header_items()), req.get_method(), timeout))
+            return Resp()
+        return opener
+
+    def run_or(self, payload, resolved=None):
+        seen = []
+        res = resolved if resolved is not None else {"api_key": SECRET}
+        with mock.patch.object(meters, "_resolve", lambda requested: res), \
+                mock.patch("urllib.request.urlopen", self.fake_urlopen(payload, seen)):
+            return meters._openrouter(), seen
+
+    def test_reads_usage_and_builds_request(self):
+        out, seen = self.run_or({"data": {"usage_monthly": 4.2, "limit_remaining": 30}})
+        self.assertEqual(out, {"used": 4.2, "limit": 25})
+        url, headers, method, timeout = seen[0]
+        self.assertEqual(url, "https://openrouter.ai/api/v1/key")
+        self.assertEqual(method, "GET")
+        self.assertEqual(headers.get("Authorization"), "Bearer " + SECRET)
+        self.assertTrue(timeout)
+
+    def test_limit_remaining_can_lower_limit(self):
+        out, _ = self.run_or({"data": {"usage_monthly": 4.0, "limit_remaining": 2.0}})
+        self.assertEqual(out, {"used": 4.0, "limit": 6.0})
+
+    def test_null_limit_remaining_keeps_budget(self):
+        out, _ = self.run_or({"data": {"usage_monthly": 1, "limit_remaining": None}})
+        self.assertEqual(out, {"used": 1.0, "limit": 25})
+
+    def test_missing_usage_is_unknown(self):
+        out, _ = self.run_or({"data": {}})
+        self.assertEqual(out, {"used": None, "limit": 25})
+
+    def test_no_key_is_unknown_without_request(self):
+        out, seen = self.run_or({"data": {"usage_monthly": 1}}, resolved={"api_key": ""})
+        self.assertEqual(out, {"used": None, "limit": 25})
+        self.assertEqual(seen, [])
+
+    def test_errors_do_not_leak_key(self):
+        def boom(req, timeout=None):
+            raise OSError("failed with " + SECRET)
+        with mock.patch.object(meters, "_resolve", lambda requested: {"api_key": SECRET}), \
+                mock.patch("urllib.request.urlopen", boom):
+            out = meters._openrouter()
+        self.assertEqual(out, {"used": None, "limit": 25})
+
+    def test_key_requested_for_openrouter(self):
+        asked = []
+        with mock.patch.object(meters, "_resolve", lambda requested: asked.append(requested) or {"api_key": ""}):
+            meters._openrouter()
+        self.assertEqual(asked, ["openrouter"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,303 @@
+// UI tests for desktop/plugin.js. Node built-ins only; the Hermes SDK, React and the network are mocked.
+// Run: node --test test_ui.mjs
+import { registerHooks } from 'node:module'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
+
+// ---- module mocks (no network, no real SDK) ----
+const mocks = {
+  '@hermes/plugin-sdk': `
+    export const COMPOSER_AREAS = { actions: 'composer.actions', top: 'composer.top' }
+    export const host = { state: {} }
+    export const useValue = a => a.get()`,
+  react: `
+    export const useState = i => [typeof i === 'function' ? i() : i, () => {}]
+    export const useRef = i => ({ current: i })
+    export const useEffect = () => {}
+    export const useCallback = f => f
+    export const useMemo = f => f()
+    export const useId = () => 'id'
+    export default {}`,
+  'react/jsx-runtime': `
+    export const jsx = (type, props, key) => ({ type, props: props || {}, key })
+    export const jsxs = jsx`
+}
+registerHooks({
+  resolve(spec, ctx, next) {
+    return spec in mocks ? { url: `mock:${spec}`, shortCircuit: true } : next(spec, ctx)
+  },
+  load(url, ctx, next) {
+    return url.startsWith('mock:')
+      ? { format: 'module', source: mocks[url.slice(5)], shortCircuit: true }
+      : next(url, ctx)
+  }
+})
+
+const file = resolve(import.meta.dirname, 'desktop/plugin.js')
+const src = readFileSync(file, 'utf8')
+const M = await import(pathToFileURL(file).href)
+
+// ---- helpers ----
+const NOW = 1_800_000_000
+const status = (o = {}) => ({
+  sid: 's1', selected: 'auto', effective: 'professional', subscriptions_only: false, metered_enabled: true, reason: 'Needs care',
+  usage: {
+    claude: { used: 42, reset: NOW + 3600 }, fable: { used: 95, reset: null }, gpt: { used: null, reset: null },
+    session: { used: 10, reset: NOW + 60 }, openrouter: { used: 3.5, limit: 25 }
+  },
+  events: [
+    { at: NOW - 30, requested: 'auto', chosen: 'professional', model: 'Sol', status: 'routed', reason: 'reasoning', cost: null },
+    { at: NOW - 900, requested: 'auto', chosen: 'everyday', model: 'Haiku', status: 'verified', reason: 'quick', cost: 0.0123 }
+  ],
+  updated: NOW - 5, ...o
+})
+const walk = (n, f) => { if (n == null || typeof n !== 'object') return; if (Array.isArray(n)) return n.forEach(x => walk(x, f)); f(n); walk(n.props?.children, f) }
+const text = n => { let s = ''; walk(n, x => { if (typeof x === 'string') s += x }); const t = []; const go = v => { if (v == null || typeof v === 'boolean') return; if (typeof v === 'string' || typeof v === 'number') t.push(String(v)); else if (Array.isArray(v)) v.forEach(go); else go(v.props?.children) }; go(n); return t.join(' ') }
+const find = (n, pred) => { const out = []; walk(n, x => { if (x.props && pred(x)) out.push(x) }); return out }
+const deferred = () => { let res, rej; const p = new Promise((a, b) => { res = a; rej = b }); return { p, res, rej } }
+
+// ---- source rules ----
+test('source: no external endpoints, no JSX build, no portal import, colours only in AURORA', () => {
+  assert.ok(!/https?:\/\//.test(src.replace(/\/\/.*$/gm, '')), 'no URLs')
+  assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|react-dom|createPortal|localStorage/.test(src))
+  assert.ok(/composer\.actions|COMPOSER_AREAS\.actions/.test(src))
+  const afterAurora = src.replace(/const AURORA = \{[\s\S]*?\n\}\n/, '')
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(afterAurora), 'hex/rgba literals outside AURORA')
+})
+
+// ---- pure helpers ----
+test('chipLabel and chipColour', () => {
+  assert.equal(M.chipLabel(status()), 'Auto · Professional')
+  assert.equal(M.chipLabel(status({ selected: 'exceptional', effective: 'exceptional' })), 'Exceptional')
+  assert.equal(M.chipLabel(null), 'Auto')
+  assert.equal(M.chipColour(status()), M.AURORA.accent)
+  assert.equal(M.chipColour(status({ effective: 'everyday' })), M.AURORA.sky)
+  assert.equal(M.chipColour(status({ effective: 'exceptional' })), M.AURORA.accent2)
+  assert.equal(M.chipColour(null), M.AURORA.dim)
+})
+
+test('validateStatus rejects wrong sid and bad shapes', () => {
+  assert.ok(M.validateStatus(status(), 's1'))
+  assert.equal(M.validateStatus(status({ sid: 's2' }), 's1'), null)
+  assert.equal(M.validateStatus(status({ selected: 'nope' }), 's1'), null)
+  assert.equal(M.validateStatus(null, 's1'), null)
+  const v = M.validateStatus(status({ effective: 'weird', events: 'x', usage: null }), 's1')
+  assert.equal(v.effective, null)
+  assert.deepEqual(v.events, [])
+  assert.equal(M.validateStatus(status({ events: Array(30).fill(status().events[0]) }), 's1').events.length, 12)
+})
+
+test('formatters', () => {
+  assert.equal(M.fmtPct(42.4), '42%')
+  assert.equal(M.fmtPct(null), '—')
+  assert.equal(M.fmtReset(NOW + 3600 + 120, NOW), 'resets in 1h 2m')
+  assert.equal(M.fmtReset(NOW + 90, NOW), 'resets in 1m')
+  assert.equal(M.fmtReset(NOW - 5, NOW), 'resetting')
+  assert.equal(M.fmtReset(null, NOW), '')
+  assert.equal(M.fmtAgo(NOW - 30, NOW), 'just now')
+  assert.equal(M.fmtAgo(NOW - 900, NOW), '15m ago')
+  assert.equal(M.fmtAgo(NOW - 7300, NOW), '2h ago')
+  assert.equal(M.fmtCost(0.0123), '$0.012')
+  assert.equal(M.fmtCost(null), '')
+  assert.equal(M.meterColour(50), M.AURORA.ok)
+  assert.equal(M.meterColour(80), M.AURORA.warn)
+  assert.equal(M.meterColour(95), M.AURORA.crit)
+  assert.equal(M.meterColour(null), M.AURORA.dim)
+  assert.equal(M.eventKind({ status: 'ran' }), 'Ran')
+  assert.equal(M.chipLabel(status({ selected: 'everyday', effective: 'exceptional' })), 'Exceptional · once')
+  assert.equal(M.eventKind({ status: 'running' }), 'Running')
+  assert.equal(M.eventKind({ status: 'unavailable' }), 'No calls')
+  assert.equal(M.eventKind({ status: 'verified' }), 'Verified run')
+  assert.equal(M.eventKind({ status: 'routed' }), 'Route decision')
+})
+
+test('popoverPosition stays inside viewport and flips above when no room below', () => {
+  const vp = { width: 400, height: 800 }
+  const low = M.popoverPosition({ left: 350, right: 390, top: 740, bottom: 770 }, vp)
+  assert.ok(low.left >= 8 && low.left + low.width <= 392)
+  assert.equal(low.placement, 'above')
+  assert.ok(low.maxHeight <= 740 - 8)
+  const high = M.popoverPosition({ left: 10, right: 50, top: 20, bottom: 50 }, vp)
+  assert.equal(high.placement, 'below')
+  assert.ok(M.popoverPosition({ left: 0, right: 10, top: 0, bottom: 10 }, { width: 200, height: 300 }).width <= 184)
+})
+
+// ---- controller: scoping, races, failures ----
+function rig({ sid = 's1', owner = { connectionId: 'local', profile: 'default' }, rest } = {}) {
+  const cur = { sid, owner }
+  const calls = []
+  const c = M.createController({
+    rest: (p, o) => { calls.push([p, o]); return rest(p, o) },
+    getSid: () => cur.sid,
+    getOwner: () => cur.owner
+  })
+  return { c, cur, calls }
+}
+
+test('controller load: GET with encoded sid, stores validated status', async () => {
+  const { c, calls } = rig({ sid: 'a b/1', rest: async () => status({ sid: 'a b/1' }) })
+  await c.load()
+  assert.equal(calls[0][0], '/status?sid=a%20b%2F1')
+  assert.equal(c.get().data.effective, 'professional')
+  assert.equal(c.get().error, null)
+})
+
+test('controller refuses non-default profile and missing sid without calling rest', async () => {
+  const a = rig({ owner: { connectionId: 'local', profile: 'work' }, rest: async () => status() })
+  await a.c.load(); await a.c.setMode({ selected: 'everyday' })
+  assert.equal(a.calls.length, 0); assert.equal(a.c.get().disabled, 'profile')
+  const b = rig({ sid: null, rest: async () => status() })
+  await b.c.load()
+  assert.equal(b.calls.length, 0); assert.equal(b.c.get().disabled, 'no-chat')
+  const d = rig({ owner: null, rest: async () => status() })
+  await d.c.load()
+  assert.equal(d.calls.length, 0)
+})
+
+test('late response for a previous chat is dropped (no leaking on switch)', async () => {
+  const d = deferred()
+  const { c, cur } = rig({ rest: () => d.p })
+  const p = c.load()
+  cur.sid = 's2'
+  d.res(status({ sid: 's1' }))
+  await p
+  assert.equal(c.get().data, null)
+})
+
+test('late response after gateway or profile change is dropped', async () => {
+  const d = deferred()
+  const { c, cur } = rig({ rest: () => d.p })
+  const p = c.load()
+  cur.owner = { connectionId: 'remote', profile: 'default' }
+  d.res(status())
+  await p
+  assert.equal(c.get().data, null)
+})
+
+test('server returning another sid is rejected', async () => {
+  const { c } = rig({ rest: async () => status({ sid: 'other' }) })
+  await c.load()
+  assert.equal(c.get().data, null)
+  assert.ok(c.get().error)
+})
+
+test('network failure keeps last good data and reports an error; recovery clears it', async () => {
+  let fail = false
+  const { c } = rig({ rest: async () => { if (fail) throw new Error('down'); return status() } })
+  await c.load()
+  fail = true
+  await c.load()
+  assert.equal(c.get().data.selected, 'auto')
+  assert.match(c.get().error, /couldn.t/i)
+  fail = false
+  await c.load()
+  assert.equal(c.get().error, null)
+})
+
+test('setMode POSTs {sid,selected,subscriptions_only} and adopts the server answer', async () => {
+  const { c, calls } = rig({ rest: async (p, o) => o?.method === 'POST' ? status({ selected: 'everyday', effective: 'everyday', subscriptions_only: true }) : status() })
+  await c.load()
+  await c.setMode({ selected: 'everyday' })
+  const [path, opts] = calls[1]
+  assert.equal(path, '/mode'); assert.equal(opts.method, 'POST')
+  assert.deepEqual(opts.body, { sid: 's1', selected: 'everyday', subscriptions_only: false })
+  assert.equal(c.get().data.selected, 'everyday')
+  assert.equal(c.get().saving, false)
+})
+
+test('toggle subscriptions keeps the selected mode', async () => {
+  const { c, calls } = rig({ rest: async () => status({ selected: 'exceptional', effective: 'exceptional' }) })
+  await c.load()
+  await c.setMode({ subscriptions_only: true })
+  assert.deepEqual(calls[1][1].body, { sid: 's1', selected: 'exceptional', subscriptions_only: true })
+})
+
+test('setMode failure keeps the old value and shows an error', async () => {
+  let post = false
+  const { c } = rig({ rest: async (p, o) => { if (o?.method === 'POST') { post = true; throw new Error('x') } return status() } })
+  await c.load()
+  await c.setMode({ selected: 'everyday' })
+  assert.ok(post)
+  assert.equal(c.get().data.selected, 'auto')
+  assert.match(c.get().error, /not changed/i)
+  assert.equal(c.get().saving, false)
+})
+
+test('setMode result for a chat you left is dropped; write is not sent if chat changed before send', async () => {
+  const d = deferred()
+  const r = rig({ rest: async (p, o) => o?.method === 'POST' ? d.p : status() })
+  await r.c.load()
+  const p = r.c.setMode({ selected: 'everyday' })
+  r.cur.sid = 's2'
+  d.res(status({ selected: 'everyday', effective: 'everyday' }))
+  await p
+  assert.equal(r.c.get().data.selected, 'auto')
+  const r2 = rig({ rest: async () => status() })
+  await r2.c.load()
+  r2.cur.sid = 's9'
+  await r2.c.setMode({ selected: 'everyday' })
+  assert.equal(r2.calls.length, 1)
+})
+
+test('setMode refused before first status load (no guessing current subscriptions flag)', async () => {
+  const { c, calls } = rig({ rest: async () => status() })
+  await c.setMode({ selected: 'everyday' })
+  assert.equal(calls.length, 0)
+})
+
+test('reset() clears state for a new chat', async () => {
+  const { c } = rig({ rest: async () => status() })
+  await c.load(); c.reset()
+  assert.equal(c.get().data, null)
+})
+
+// ---- rendering (static trees) ----
+test('Popover body: four radio choices, switch, usage, reasons, events', () => {
+  const tree = M.PopoverBody({
+    state: { data: M.validateStatus(status(), 's1'), error: null, saving: false, loading: false, disabled: null },
+    now: NOW, onPick: () => {}, onToggle: () => {}, onRefresh: () => {}
+  })
+  const radios = find(tree, n => n.props.role === 'radio')
+  assert.equal(radios.length, 4)
+  // The Portal composer applies negative block margins to every descendant button.
+  for (const card of radios) assert.equal(card.props.style.margin, 0, 'Mode cards must cancel composer margins')
+  assert.deepEqual(radios.map(r => r.props['aria-checked']), [true, false, false, false])
+  assert.equal(find(tree, n => n.props.role === 'radiogroup').length, 1)
+  const sw = find(tree, n => n.props.role === 'switch')
+  assert.equal(sw.length, 1); assert.equal(sw[0].props['aria-checked'], false)
+  const t = text(tree)
+  for (const s of ['Everyday', 'Professional', 'Exceptional', 'Subscriptions only', 'Claude', 'Fable week', 'GPT week', 'Claude session', 'OpenRouter this month', '$3.50', '$25', '42%', 'Needs care', 'Haiku', 'Verified run', 'Route decision', '15m ago']) {
+    assert.ok(t.includes(s), `missing ${s}`)
+  }
+})
+
+test('Popover locks the subscription switch without profile opt-in', () => {
+  const data = M.validateStatus(status({ metered_enabled: undefined }), 's1')
+  const tree = M.PopoverBody({ state: { data }, now: NOW })
+  const [toggle] = find(tree, n => n.props.role === 'switch')
+  assert.equal(toggle.props.disabled, true)
+  assert.equal(toggle.props['aria-checked'], true)
+})
+
+test('Popover body: error and disabled states, stale warning', () => {
+  const base = { now: NOW, onPick() {}, onToggle() {}, onRefresh() {} }
+  const err = M.PopoverBody({ ...base, state: { data: M.validateStatus(status(), 's1'), error: "Couldn't refresh", saving: false, loading: false, disabled: null } })
+  assert.equal(find(err, n => n.props.role === 'alert').length, 1)
+  const none = M.PopoverBody({ ...base, state: { data: null, error: null, saving: false, loading: false, disabled: 'no-chat' } })
+  assert.match(text(none), /after .*first message|start a chat/i)
+  assert.equal(find(none, n => n.props.role === 'radio').length, 0)
+  const stale = M.PopoverBody({ ...base, now: NOW + 1200, state: { data: M.validateStatus(status(), 's1'), error: null, saving: false, loading: false, disabled: null } })
+  assert.match(text(stale), /stale|out of date/i)
+})
+
+test('register(): one composer.actions chip, no nav, no extra areas', () => {
+  const got = []
+  M.default.register({ registerMany: a => got.push(...a), register: a => got.push(a), rest: async () => status() })
+  assert.equal(M.default.id, 'quality-router')
+  assert.equal(got.length, 1)
+  assert.equal(got[0].area, 'composer.actions')
+  assert.equal(typeof got[0].render, 'function')
+})
