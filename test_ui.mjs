@@ -282,6 +282,52 @@ test('Popover locks the subscription switch without profile opt-in', () => {
   assert.equal(toggle.props['aria-checked'], true)
 })
 
+test('Custom popover lists configured roles and omits stock routing and budget copy', () => {
+  const roles = { quick: 'ollama/qwen-local', finish: 'vendor/large-v2', review: 'gpt-6.2-sol' }
+  const events = [{ at: NOW, model: roles.review, status: 'ran' }]
+  const data = M.validateStatus(status({ roles, events, updated: NOW - 1200 }), 's1')
+  assert.deepEqual(data.roles, roles)
+  const tree = M.PopoverBody({ state: { data }, now: NOW })
+  assert.equal(find(tree, n => n.props.role === 'radio').length, 4)
+  const t = text(tree)
+  for (const [option, model] of Object.entries(roles)) assert.ok(t.includes(`${option} ${model}`), `missing ${option}: ${model}`)
+  for (const stock of ['Fable', 'OpenRouter', 'Claude week', 'GPT week', '$25', 'Subscriptions only', 'Sol 6.2', 'out of date']) {
+    assert.ok(!t.includes(stock), `unexpected stock copy: ${stock}`)
+  }
+  assert.ok(find(tree, n => n.type === 'strong').some(n => text(n) === roles.review))
+})
+
+test('Custom metered switch describes local access and updates the chat preference', async () => {
+  const { c, calls } = rig({ rest: async (p, o) => status({ roles: {}, subscriptions_only: o?.body.subscriptions_only ?? false }) })
+  await c.load()
+  const tree = M.PopoverBody({ state: c.get(), now: NOW, onToggle: () => c.setMode({ subscriptions_only: true }) })
+  const [toggle] = find(tree, n => n.props.role === 'switch')
+  assert.equal(toggle.props.disabled, false)
+  assert.equal(toggle.props['aria-checked'], false)
+  assert.match(text(toggle), /skip metered routes/i)
+  assert.match(text(toggle), /subscription and local routes can still run/i)
+  assert.match(text(tree), /the router doesn’t cap spending on custom metered routes/i)
+  await toggle.props.onClick()
+  assert.deepEqual(calls[1][1].body, { sid: 's1', selected: 'auto', subscriptions_only: true })
+  const updated = M.PopoverBody({ state: c.get(), now: NOW })
+  assert.equal(find(updated, n => n.props.role === 'switch')[0].props['aria-checked'], true)
+})
+
+test('Custom profile with no metered routes shows the profile restriction, not a chat switch', () => {
+  const data = M.validateStatus(status({ roles: {}, metered_enabled: false }), 's1')
+  assert.equal(data.subscriptions_only, false)
+  const tree = M.PopoverBody({ state: { data }, now: NOW })
+  assert.equal(find(tree, n => n.props.role === 'switch').length, 0)
+  assert.match(text(tree), /metered routes are off for this profile/i)
+  assert.match(text(tree), /subscription and local routes can still run/i)
+})
+
+test('Malformed custom role data is rejected instead of showing the stock panel', () => {
+  for (const roles of [null, [], { quick: {} }, { quick: '' }]) {
+    assert.equal(M.validateStatus(status({ roles }), 's1'), null)
+  }
+})
+
 test('Popover body: error and disabled states, stale warning', () => {
   const base = { now: NOW, onPick() {}, onToggle() {}, onRefresh() {} }
   const err = M.PopoverBody({ ...base, state: { data: M.validateStatus(status(), 's1'), error: "Couldn't refresh", saving: false, loading: false, disabled: null } })

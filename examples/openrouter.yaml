@@ -1,0 +1,8 @@
+delegation:
+  backend: quality
+  backends:
+    quality:
+      allow_metered: true
+      routes:
+        reason: {provider: openrouter, model: "openai/gpt-4.1-mini", billing: metered}
+        review: {provider: openrouter, model: "anthropic/claude-sonnet-5.5", billing: metered}

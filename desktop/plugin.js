@@ -57,6 +57,7 @@ const METERS = [['gpt', 'GPT week'], ['claude', 'Claude week'], ['session', 'Cla
 const names = { 'gpt-6.2-sol': 'Sol 6.2', 'gpt-6.1-terra': 'Terra 6.1', 'gpt-6.3-astra': 'Astra 6.3', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', 'deepseek/deepseek-v4.1-flash-1017': 'DeepSeek Flash', 'google/gemini-4-neon': 'Gemini Neon' }
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '')
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const LOCAL_COPY = 'Subscription and local routes can still run.'
 
 export function chipLabel(d) {
   if (!d) return 'Auto'
@@ -70,17 +71,22 @@ export const chipColour = d => (d && TIER_COLOUR[d.effective]) || A.dim
 /** Accept only a well-formed status for this chat; anything else is null. */
 export function validateStatus(d, sid) {
   if (!d || typeof d !== 'object' || d.sid !== sid || !MODE_KEYS.includes(d.selected)) return null
+  const custom = Object.hasOwn(d, 'roles')
+  if (custom && (!d.roles || typeof d.roles !== 'object' || Array.isArray(d.roles) ||
+    Object.values(d.roles).some(model => typeof model !== 'string' || !model.trim()) ||
+    typeof d.metered_enabled !== 'boolean' || typeof d.subscriptions_only !== 'boolean')) return null
   const u = d.usage && typeof d.usage === 'object' ? d.usage : {}
   const m = k => ({ used: num(u[k]?.used), reset: num(u[k]?.reset) })
   return {
     sid, selected: d.selected, effective: TIERS.includes(d.effective) ? d.effective : null,
-    subscriptions_only: d.metered_enabled !== true || Boolean(d.subscriptions_only),
+    subscriptions_only: (!custom && d.metered_enabled !== true) || Boolean(d.subscriptions_only),
     metered_enabled: d.metered_enabled === true,
     reason: typeof d.reason === 'string' ? d.reason : '',
-    usage: { claude: m('claude'), fable: m('fable'), gpt: m('gpt'), session: m('session'),
+    ...(custom ? { roles: d.roles } : {}),
+    usage: custom ? null : { claude: m('claude'), fable: m('fable'), gpt: m('gpt'), session: m('session'),
       openrouter: { used: num(u.openrouter?.used), limit: num(u.openrouter?.limit) ?? 25 } },
     events: Array.isArray(d.events) ? d.events.filter(e => e && typeof e === 'object').slice(0, 12) : [],
-    updated: num(d.updated)
+    updated: custom ? null : num(d.updated)
   }
 }
 
@@ -245,6 +251,31 @@ function Meter({ label, used, resetAt, now, text }, key) {
   ] }, key)
 }
 
+function stockUsage(u, now) {
+  const orPct = u.openrouter.used === null ? null : (u.openrouter.used / (u.openrouter.limit || 25)) * 100
+  return [
+    jsx('h3', { style: S.h, children: 'Usage' }, 'usage-title'),
+    jsxs('ul', { style: S.meters, 'aria-label': 'Current usage', children: [
+      ...METERS.map(([k, label]) => Meter({ label, used: u[k].used, resetAt: u[k].reset, now }, k)),
+      Meter({ label: 'OpenRouter this month', used: orPct, now, text: u.openrouter.used === null ? '—' : `$${u.openrouter.used.toFixed(2)} of $${u.openrouter.limit}` }, 'openrouter')
+    ] }, 'usage')
+  ]
+}
+
+function configuredRoles(roles, meteredEnabled) {
+  const entries = Object.entries(roles)
+  return [
+    jsx('h3', { style: S.h, children: 'Configured roles' }, 'roles-title'),
+    entries.length ? jsx('dl', { style: S.meters, children: entries.map(([option, model]) => jsxs('div', { children: [
+      jsx('dt', { style: S.small, children: option }),
+      jsx('dd', { style: { margin: 0 }, children: model })
+    ] }, option)) }, 'roles') : jsx('p', { style: S.choiceHint, children: 'No roles configured.' }, 'roles'),
+    jsx('p', { style: S.note, children: meteredEnabled
+      ? 'This panel doesn’t show custom usage. The router doesn’t cap spending on custom metered routes.'
+      : 'This panel doesn’t show custom usage.' }, 'custom-usage')
+  ]
+}
+
 /** Pure view of one chat's status. All behaviour comes in through props. */
 export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
   const { data, error, saving, loading, disabled } = state
@@ -257,9 +288,10 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
   const err = error ? jsx('p', { role: 'alert', style: S.alert, children: error }) : null
   if (!data) return jsxs('div', { children: [edge, head, error ? err : jsx('p', { role: 'status', style: S.reason, children: 'Loading routing…' })] })
 
-  const stale = data.updated !== null && now - data.updated > STALE_S
-  const u = data.usage
-  const orPct = u.openrouter.used === null ? null : (u.openrouter.used / (u.openrouter.limit || 25)) * 100
+  const custom = Boolean(data.roles)
+  const stale = !custom && data.updated !== null && now - data.updated > STALE_S
+  const switchLabel = custom ? 'Skip metered routes' : 'Subscriptions only'
+  const switchHint = custom ? LOCAL_COPY : data.metered_enabled ? 'Skip paid OpenRouter workers' : 'Metered routing is disabled for this profile'
   return jsxs('div', { 'aria-busy': saving, children: [
     edge, head,
     jsxs('p', { style: S.now, children: [jsx('span', { style: { ...S.dot(chipColour(data)), display: 'inline-block', marginRight: '0.5rem' }, 'aria-hidden': true }), chipLabel(data)] }),
@@ -270,28 +302,24 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
         type: 'button', role: 'radio', 'aria-checked': on, tabIndex: on ? 0 : -1, disabled: saving, style: S.choice(on, colour),
         onClick: () => onPick(m.key), children: [
           jsxs('span', { style: S.choiceName, children: [jsx('span', { style: S.dot(colour), 'aria-hidden': true }), m.label] }),
-          jsx('span', { style: S.choiceHint, children: m.hint })
+          jsx('span', { style: S.choiceHint, children: custom && m.key === 'exceptional' ? 'Complex or high-stakes work' : m.hint })
         ]
       }, m.key)
     }) }),
-    jsxs('button', {
+    custom && !data.metered_enabled ? jsx('p', { style: S.note, children: `Metered routes are off for this profile. ${LOCAL_COPY}` }) : jsxs('button', {
       type: 'button', role: 'switch', 'aria-checked': data.subscriptions_only, disabled: saving || !data.metered_enabled, style: S.switchRow, onClick: onToggle,
-      children: [jsxs('span', { children: [jsx('span', { style: { fontWeight: 600 }, children: 'Subscriptions only' }), jsx('span', { style: { ...S.choiceHint, display: 'block' }, children: data.metered_enabled ? 'Skip paid OpenRouter workers' : 'Metered routing is disabled for this profile' })] }),
+      children: [jsxs('span', { children: [jsx('span', { style: { fontWeight: 600 }, children: switchLabel }), jsx('span', { style: { ...S.choiceHint, display: 'block' }, children: switchHint })] }),
         jsx('span', { style: S.track(data.subscriptions_only), 'aria-hidden': true, children: jsx('span', { style: S.knob(data.subscriptions_only) }) })]
     }),
     err,
     stale ? jsx('p', { style: S.warn, children: 'This reading is out of date. Refresh to update it.' }) : null,
-    jsx('h3', { style: S.h, children: 'Usage' }),
-    jsxs('ul', { style: S.meters, 'aria-label': 'Current usage', children: [
-      ...METERS.map(([k, label]) => Meter({ label, used: u[k].used, resetAt: u[k].reset, now }, k)),
-      Meter({ label: 'OpenRouter this month', used: orPct, now, text: u.openrouter.used === null ? '—' : `$${u.openrouter.used.toFixed(2)} of $${u.openrouter.limit}` }, 'openrouter')
-    ] }),
+    ...(custom ? configuredRoles(data.roles, data.metered_enabled) : stockUsage(data.usage, now)),
     jsx('h3', { style: S.h, children: 'Recent model events' }),
     data.events.length
       ? jsx('ul', { style: S.events, children: data.events.map((e, i) => {
         const failed = eventFailed(e), verified = ['Ran', 'Verified run'].includes(eventKind(e))
         return jsxs('li', { style: i ? S.event : { ...S.event, borderTop: 0 }, children: [
-          jsxs('span', { children: [jsx('span', { style: S.tag(failed ? A.crit : verified ? A.ok : A.info), children: failed ? 'Failed run' : eventKind(e) }), jsx('strong', { children: names[e.model] || String(e.model ?? cap(String(e.chosen ?? ''))) })] }),
+          jsxs('span', { children: [jsx('span', { style: S.tag(failed ? A.crit : verified ? A.ok : A.info), children: failed ? 'Failed run' : eventKind(e) }), jsx('strong', { children: (!custom && names[e.model]) || String(e.model ?? cap(String(e.chosen ?? ''))) })] }),
           jsx('span', { style: S.small, children: [fmtAgo(e.at, now), fmtCost(e.cost)].filter(Boolean).join(' · ') }),
           e.reason ? jsx('span', { style: { ...S.choiceHint, gridColumn: '1 / -1' }, children: e.requested && e.chosen !== e.requested ? `${cap(e.requested)} → ${cap(e.chosen)} · ${e.reason}` : e.reason }) : null
         ] }, `${e.at}-${i}`)
@@ -381,6 +409,8 @@ function Chip({ ctx, sid }) {
   const { data, error, disabled } = state
   const colour = disabled ? A.dim : error && !data ? A.crit : chipColour(data)
   const label = disabled ? 'Routing' : data ? chipLabel(data) : error ? 'Routing offline' : 'Auto'
+  const restriction = data?.roles ? (!data.metered_enabled || data.subscriptions_only ? ', no metered routes' : '')
+    : data?.subscriptions_only ? ', subscriptions only' : ''
   const body = PopoverBody({
     state, now,
     onPick: k => ctl.setMode({ selected: k }),
@@ -391,7 +421,7 @@ function Chip({ ctx, sid }) {
   return jsxs('span', { style: { display: 'inline-flex', minWidth: 0 }, 'data-quality-router': sid || undefined, children: [
     jsxs('button', {
       ref: btn, type: 'button', style: S.chip(colour, open), 'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? popId : undefined,
-      'aria-label': `Model routing for this chat: ${label}${data?.subscriptions_only ? ', subscriptions only' : ''}`,
+      'aria-label': `Model routing for this chat: ${label}${restriction}`,
       title: data?.reason || 'Model routing', onClick: () => setOpen(!open),
       children: [jsx('span', { style: S.dot(colour), 'aria-hidden': true }), jsx('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' }, children: label }),
         jsx('span', { style: { color: A.dim, fontSize: '0.65rem' }, 'aria-hidden': true, children: open ? '▴' : '▾' })]

@@ -39,13 +39,15 @@ class ApiCase(unittest.TestCase):
         db.close()
         self.api = load()
         self.allow_metered = True
+        self.custom = mock.Mock()
+        self.custom.dashboard_info.return_value = None
         import store
         self.store = store
         meters = mock.Mock(_data_dir=lambda: self.home, snapshot=lambda force=False: {"claude": {"used": 5, "reset": 9}, "openrouter": {"used": 3, "limit": 25}})
         for p in (mock.patch.object(self.api, "get_hermes_home", lambda: self.home),
                   mock.patch.object(self.api, "_is_default", lambda: True),
                   mock.patch.object(self.api, "_sibling", lambda n: {
-                      "meters": meters, "store": self.store,
+                      "meters": meters, "store": self.store, "custom": self.custom,
                       "spend": mock.Mock(metered_enabled=lambda: self.allow_metered),
                   }[n]),
                   mock.patch.object(store, "get_hermes_home", lambda: self.home),
@@ -96,6 +98,74 @@ class ApiTests(ApiCase):
         r = self.api.set_mode({"sid": "s1", "selected": "exceptional", "subscriptions_only": False})
         self.assertEqual((r["selected"], r["subscriptions_only"], r["metered_enabled"]), ("exceptional", True, False))
         self.assertTrue(self.store.current("s1")["pinned_subs"])
+
+    def test_custom_status_shows_configured_roles_without_stock_usage(self):
+        roles = {"quick": "ollama/qwen-local", "finish": "vendor/large-v2"}
+        self.custom.dashboard_info.return_value = {"metered_enabled": False, "roles": roles}
+        self.store.set_mode(self.store.custom_id("s1"), "auto", False)
+        self.store.record(self.store.custom_id("s1"), "auto", "quick", "ollama/qwen-local", "Quick")
+        with mock.patch.object(self.api, "_sibling", wraps=self.api._sibling) as sibling:
+            r = self.api.status("s1")
+        self.assertEqual(r["roles"], roles)
+        self.assertFalse(r["metered_enabled"])
+        self.assertFalse(r["subscriptions_only"])  # profile-wide ban is not the chat preference
+        self.assertEqual(r["usage"], {})
+        self.assertIsNone(r["updated"])
+        self.assertEqual(r["events"][0]["model"], "ollama/qwen-local")
+        self.assertNotIn(mock.call("meters"), sibling.call_args_list)
+        self.assertNotIn(mock.call("spend"), sibling.call_args_list)
+
+    def test_dashboard_loads_real_custom_helper_with_simulated_hermes_config(self):
+        api = load()
+        config = {"delegation": {"backends": {"quality": {"routes": {
+            "reason": {"provider": "custom:local-server", "model": "model/local-v1", "billing": "local"},
+        }}}}}
+        with mock.patch("hermes_cli.config.load_config_readonly", return_value=config):
+            self.assertEqual(api._sibling("custom").dashboard_info(), {
+                "metered_enabled": False, "roles": {"reason": "model/local-v1"},
+            })
+
+    def test_dashboard_isolates_stock_and_custom_consent(self):
+        self.store.set_mode("s1", "auto", False)
+        self.custom.dashboard_info.return_value = {"metered_enabled": True, "roles": {"reason": "m"}}
+        self.assertTrue(self.api.status("s1")["subscriptions_only"])
+        self.api.set_mode({"sid": "s1", "selected": "professional", "subscriptions_only": False})
+        self.assertFalse(self.api.status("s1")["subscriptions_only"])
+        self.assertEqual(self.store.current("s1")["selected"], "auto")
+
+    def test_custom_metered_config_controls_mode_write(self):
+        for enabled, pinned in ((False, False), (False, True), (True, True)):
+            with self.subTest(enabled=enabled, pinned=pinned):
+                self.custom.dashboard_info.reset_mock()
+                self.custom.dashboard_info.return_value = {"metered_enabled": enabled, "roles": {}}
+                self.allow_metered = not enabled  # stock settings give the opposite answer
+                self.store.set_mode(self.store.custom_id("s1"), "auto", pinned)
+                with mock.patch.object(self.api, "_sibling", wraps=self.api._sibling) as sibling:
+                    r = self.api.set_mode({"sid": "s1", "selected": "exceptional", "subscriptions_only": not pinned})
+                expected = not pinned if enabled else pinned
+                self.assertEqual((r["selected"], r["metered_enabled"], r["subscriptions_only"]), ("exceptional", enabled, expected))
+                self.assertEqual(self.store.current(self.store.custom_id("s1"))["pinned_subs"], expected)
+                self.assertEqual(r["roles"], {})
+                self.custom.dashboard_info.assert_called_once_with()
+                self.assertNotIn(mock.call("meters"), sibling.call_args_list)
+                self.assertNotIn(mock.call("spend"), sibling.call_args_list)
+
+    def test_invalid_custom_config_refuses_status_and_mode_without_writing(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        self.custom.dashboard_info.side_effect = ValueError("bad private config")
+        self.store.set_mode("s1", "auto", True)
+        with TestClient(app) as client, mock.patch.object(self.api, "_sibling", wraps=self.api._sibling) as sibling:
+            for r in (client.get("/status?sid=s1"), client.post("/mode", json={"sid": "s1", "selected": "exceptional", "subscriptions_only": False})):
+                self.assertEqual(r.status_code, 500)
+                self.assertEqual(r.json(), {"error": "Unavailable"})
+            self.assertNotIn(mock.call("meters"), sibling.call_args_list)
+            self.assertNotIn(mock.call("spend"), sibling.call_args_list)
+        c = self.store.current("s1")
+        self.assertEqual((c["selected"], c["pinned_subs"]), ("auto", True))
 
     def test_post_runs_in_worker_thread(self):
         try:

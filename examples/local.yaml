@@ -1,0 +1,12 @@
+providers:
+  workstation:
+    name: workstation
+    base_url: http://127.0.0.1:11434/v1
+
+delegation:
+  backend: quality
+  backends:
+    quality:
+      allow_metered: false
+      routes:
+        reason: {provider: workstation, model: "qwen3:8b", billing: local}

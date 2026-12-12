@@ -7,8 +7,11 @@ from the hook's ``session_id`` or the gateway session context at call time, neve
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import logging
 from typing import Any, Mapping
+
+from . import custom
 
 logger = logging.getLogger(__name__)
 
@@ -26,16 +29,11 @@ ROUTES = {
     "creative": (CLAUDE, "claude-sonnet-5-5", None, "Writing, naming, copy and open-ended ideas."),
     "quick": (CLAUDE, "claude-haiku-5-5", None, "Small, fast lookups and trivial edits."),
     "review": (CLAUDE, "claude-opus-5-5", None, "Careful second-opinion review of finished work."),
-    "finish": (CLAUDE, "claude-fable-5-2", None, "Fable 5.2: exceptional concepts and final prose from a short brief. No routine research."),
-    "bulk": (OPENROUTER, "deepseek/deepseek-v4.1-flash-1017", None, "Weekly-tested model for high-volume public text work. Metered, no private inputs."),
-    "extract": (OPENROUTER, "google/gemini-4-neon", None, "Weekly-tested model for bounded, complex public extraction only. Metered; prefer bulk."),
-    "lead": (CODEX, "gpt-6.3-astra", "medium", "Astra independent technical judgement when Sol is insufficient."),
+    "finish": (CLAUDE, "claude-fable-5-2", None, "Exceptional concepts and final prose from a short brief. No routine research."),
+    "bulk": (OPENROUTER, "deepseek/deepseek-v4.1-flash-1017", None, "High-volume public text work; no private inputs."),
+    "extract": (OPENROUTER, "google/gemini-4-neon", None, "Bounded, complex public extraction; prefer bulk for simpler work."),
+    "lead": (CODEX, "gpt-6.3-astra", "medium", "Independent technical judgment when the default route is insufficient."),
 }
-
-
-def _mods():
-    from . import meters, policy, store
-    return store, meters, policy
 
 
 def metered_enabled() -> bool:
@@ -44,7 +42,25 @@ def metered_enabled() -> bool:
     return enabled()
 
 
+# CLI sessions may also export their ID process-wide. Only trust that value
+# when the tool call itself supplies it, not in an unrelated worker thread.
+_dispatch_id = ContextVar("quality_router_dispatch", default=None)
+
+
+def _scope_dispatch(tool_name, args, next_call, session_id="", **_):
+    if tool_name != "delegate_task":
+        return next_call(args)
+    token = _dispatch_id.set(session_id or "")
+    try:
+        return next_call(args)
+    finally:
+        _dispatch_id.reset(token)
+
+
 def _session_id() -> str:
+    dispatch = _dispatch_id.get()
+    if dispatch is not None:
+        return dispatch
     try:
         import os
         from gateway.session_context import get_session_env
@@ -79,6 +95,13 @@ def _is_paid(option: str) -> bool:
     return ROUTES[option][0] == OPENROUTER
 
 
+def _record(store, sid, requested, route, reason):
+    try:
+        store.record(sid, requested, route["label"], route["model"], reason)
+    except Exception:
+        logger.warning("quality: could not record route", exc_info=True)
+
+
 def _provider_class():
     from agent.delegation_provider import DelegationProvider, DelegationRouteError
 
@@ -93,31 +116,59 @@ def _provider_class():
 
         @property
         def summary(self) -> str:
-            return "Use subscription models first, with optional metered workers for bulk tasks."
+            return "Match worker roles to the task, with per-chat controls for metered routes."
 
         def task_parameters(self, config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-            lines = ["Which model runs this subagent. Omit for the usual route.",
+            lines = ["Which worker role runs this subagent. Omit for the usual route.",
                      *(f"{name}: {info[3]}" for name, info in ROUTES.items())]
             return {PARAMETER: {"type": "string", "enum": list(ROUTES), "description": "\n".join(lines)}}
 
         def description(self, config: Mapping[str, Any]) -> str:
-            return ("Set `option` per task. For exceptional work, finish with a `finish` task that "
-                    "verifies the result, and keep what it verified.")
+            return ("Set `option` per task. For exceptional work, use the `finish` role if eligible "
+                    "for a final pass, and preserve what it verified.")
 
         def route_task(self, task: Mapping[str, Any], config: Mapping[str, Any]) -> dict[str, Any]:
+            from . import store
+
             asked = str(task.get(PARAMETER) or "")
             if asked and asked not in ROUTES:
                 raise DelegationRouteError(f"Unknown option {asked!r}; use one of: {', '.join(ROUTES)}.")
+            try:
+                configured = custom.parse(config)
+            except ValueError as exc:
+                raise DelegationRouteError(str(exc)) from exc
             sid = _session_id()
-            store, meters, policy = _mods()
+            if configured is not None:
+                sid = store.custom_id(sid)
             try:
                 state = (getattr(store, "active", None) or store.current)(sid)  # immutable turn snapshot
             except Exception:
                 logger.warning("quality: store unavailable; subscriptions only", exc_info=True)
                 state = {"effective": "everyday", "subscriptions_only": True, "explicit": ""}
-            subs = bool(state.get("subscriptions_only")) or not sid or not metered_enabled()
             explicit = state.get("explicit") or ""
             requested = asked or explicit or FALLBACK
+            if configured is not None:
+                eligible = configured.eligible(subscriptions_only=bool(state.get("subscriptions_only")) or not sid)
+                if requested in eligible:
+                    chosen, reason = requested, "Used the configured worker."
+                elif FALLBACK in eligible:
+                    chosen = FALLBACK
+                    unavailable = ("metered and not allowed in this chat" if requested in configured.roles
+                                   else "not configured")
+                    reason = f"The requested worker is {unavailable}; used the configured reason worker."
+                else:
+                    raise DelegationRouteError(
+                        "No eligible worker for this request: the configured reason route is metered. "
+                        "Choose an eligible role, configure a non-metered reason route, or enable metered routing "
+                        "both for this profile (delegation.backends.quality.allow_metered: true) and this chat (/quality metered)."
+                    )
+                route = eligible[chosen].route(chosen)
+                _record(store, sid, requested, route, reason)
+                return route
+
+            from . import meters, policy
+
+            subs = bool(state.get("subscriptions_only")) or not sid or not metered_enabled()
             try:
                 usage = meters.snapshot() or {}
                 chosen, reason = policy.decide(requested, state.get("effective") or "everyday", subs, usage,
@@ -141,10 +192,7 @@ def _provider_class():
             route = _route(chosen, named=explicit == chosen)
             if chosen != route['label']:
                 chosen, reason = route['label'], 'No current, priced OpenRouter route. Using Sol.'
-            try:
-                store.record(sid, requested, chosen, route["model"], reason)
-            except Exception:
-                logger.warning("quality: could not record route", exc_info=True)
+            _record(store, sid, requested, route, reason)
             return route
 
     return QualityDelegationProvider
@@ -156,13 +204,22 @@ def _pre_llm_call(session_id: str = "", user_message: Any = None, platform: str 
         return None
     if not isinstance(user_message, str) or not user_message.strip():
         return None
+    from . import store
+
     try:
-        store, _m, _p = _mods()
-        state = store.turn(session_id, user_message)
+        configured = custom.load_config()
+    except ValueError as exc:
+        logger.warning("quality: %s", exc)
+        return {"context": "Quality worker configuration is invalid. Do not delegate until it is fixed."}
+    try:
+        state = (store.turn(store.custom_id(session_id), user_message, custom=True) if configured is not None
+                 else store.turn(session_id, user_message))
     except Exception:
         logger.debug("quality: turn hook skipped", exc_info=True)
         return None
     level = state.get("effective") or "everyday"
+    if configured is not None:
+        return {"context": _custom_hint(configured, state, level)}
     parts = [f"Quality mode: {level} ({state.get('reason') or 'auto'}).",
              "Delegate only substantial work, choosing delegate_task option by task (reason, visual, "
              "creative, quick, review, lead); skip delegation for simple work."]
@@ -170,7 +227,7 @@ def _pre_llm_call(session_id: str = "", user_message: Any = None, platform: str 
     if state.get("explicit") in ROUTES and not (subs and _is_paid(state["explicit"])):
         parts.append(f"Requested specialist: delegate the relevant deliverable to option {state['explicit']}.")
     if level == "exceptional" and state.get("explicit") in (None, "", "finish"):
-        parts.append("For a substantial deliverable, send one compact evidence brief to `finish` for final original output, not tools or prep. Keep its verified wording preserved. Check actual model before crediting Fable.")
+        parts.append("For a substantial deliverable, send one compact evidence brief to `finish` for final original output, not tools or prep. Keep its verified wording preserved. Check which worker actually ran.")
     elif level == "professional":
         parts.append("Offload implementation to reason. Use review for an independent critique when material. Test the result.")
     if subs:
@@ -180,8 +237,46 @@ def _pre_llm_call(session_id: str = "", user_message: Any = None, platform: str 
     return {"context": " ".join(parts)}
 
 
-def _status(state: Mapping[str, Any]) -> str:
-    subs = "subscriptions only" if state.get("subscriptions_only") or not metered_enabled() else "metered allowed"
+def _custom_hint(configured: custom.CustomRoutes, state: Mapping[str, Any], level: str) -> str:
+    subs = bool(state.get("subscriptions_only"))
+    roles = configured.eligible(subscriptions_only=subs)
+    parts = [f"Quality mode: {level} ({state.get('reason') or 'auto'})."]
+    if not roles:
+        parts.append("No eligible configured workers; do not delegate.")
+    else:
+        parts.append(f"Delegate only substantial work. Eligible delegate_task options: {', '.join(roles)}.")
+        if FALLBACK not in roles:
+            parts.append("Choose an eligible option explicitly; the default worker is unavailable.")
+        explicit = state.get("explicit")
+        if explicit in roles:
+            parts.append(f"Requested specialist: delegate the relevant deliverable to option {explicit}.")
+        if level == "exceptional" and "finish" in roles and explicit in (None, "", "finish"):
+            parts.append("Use `finish` for a substantial final deliverable, not tools or prep. Preserve its verified wording.")
+        elif level == "professional" and "review" in roles:
+            parts.append("Use `review` for an independent critique when material. Test the result.")
+    if subs:
+        parts.append("Subscriptions only: local workers are allowed; metered workers are not.")
+    elif not configured.allow_metered:
+        parts.append("Metered workers are disabled for this profile.")
+    elif any(worker.billing == "metered" for worker in roles.values()):
+        paid = ", ".join(name for name, worker in roles.items() if worker.billing == "metered")
+        parts.append(f"Metered workers can incur charges: {paid}. This router does not cap their spend.")
+    return " ".join(parts)
+
+
+def _status(state: Mapping[str, Any], enabled: bool, configured: custom.CustomRoutes | None) -> str:
+    blocked = bool(state.get("subscriptions_only")) or not enabled
+    subs = "subscriptions only" if blocked else "metered allowed"
+    if configured is not None:
+        eligible = configured.eligible(subscriptions_only=blocked)
+        if not eligible:
+            subs += "; no eligible configured workers"
+        elif blocked and any(worker.billing == "local" for worker in eligible.values()):
+            subs += " (local workers also allowed)"
+        if eligible and FALLBACK not in eligible:
+            subs += "; default worker unavailable, choose an eligible role explicitly"
+        if not enabled:
+            subs += "; metered routing disabled for this profile"
     return (f"Quality: {state.get('selected') or 'auto'} (now {state.get('effective') or 'everyday'}), "
             f"{subs}.")
 
@@ -196,16 +291,23 @@ def _command(raw_args: str = "", session_id: str = "", session_agent: Any = _UNS
         return USAGE
     if not sid or (word and session_agent is None):  # explicit no agent: the id is provisional
         return "Open a chat first: /quality applies to one chat."
-    if word == "metered" and not metered_enabled():
-        return "Metered routing is disabled for this profile. Only a local operator can enable it."
-    store, _m, _p = _mods()
+    from . import store
+
     try:
+        configured = custom.load_config()
+        enabled = configured.allow_metered if configured is not None else metered_enabled()
+        if word == "metered" and not enabled:
+            hint = ("Set delegation.backends.quality.allow_metered: true to enable it."
+                    if configured is not None else "Only a local operator can enable it.")
+            return f"Metered routing is disabled for this profile. {hint}"
+        if configured is not None:
+            sid = store.custom_id(sid)
         state = store.current(sid)
         if not word:
-            return f"{_status(state)}\n{USAGE}"
+            return f"{_status(state, enabled, configured)}\n{USAGE}"
         selected = word if word in MODES else (state.get("selected") or "auto")
         subs = bool(state.get("pinned_subs", state.get("subscriptions_only"))) if word in MODES else word == "subscriptions"
-        return _status(store.set_mode(sid, selected, subs)) + " Applies from your next message."
+        return _status(store.set_mode(sid, selected, subs), enabled, configured) + " Applies from your next message."
     except Exception as exc:
         return f"Quality not changed: {exc}"
 
@@ -223,6 +325,7 @@ def register(ctx) -> None:
         return
     from . import budget
     ctx.register_middleware("llm_execution", budget.guard)
+    ctx.register_middleware("tool_execution", _scope_dispatch)
     ctx.register_delegation_provider(provider)
     ctx.register_hook("pre_llm_call", _pre_llm_call)
     ctx.register_command("quality", _command,

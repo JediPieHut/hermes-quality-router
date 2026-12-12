@@ -27,12 +27,16 @@ def turn_dict(**kw):
 
 
 class FakeStore:
+    @staticmethod
+    def custom_id(sid):
+        return "\x00custom:" + sid if sid else ""
+
     def __init__(self):
         self.state = turn_dict()
         self.calls, self.records, self.reserved = [], [], []
         self.reserve_ok = True
 
-    def turn(self, sid, text):
+    def turn(self, sid, text, *, custom=False):
         self.calls.append(("turn", sid, text))
         return dict(self.state)
 

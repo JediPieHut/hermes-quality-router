@@ -1,0 +1,16 @@
+providers:
+  workstation:
+    name: workstation
+    base_url: http://127.0.0.1:11434/v1
+
+delegation:
+  backend: quality
+  backends:
+    quality:
+      allow_metered: true
+      routes:
+        reason: {provider: workstation, model: "qwen3:8b", billing: local}
+        quick: {provider: deepseek, model: deepseek-chat, billing: metered}
+        review: {provider: openrouter, model: "anthropic/claude-sonnet-5.5", billing: metered}
+        visual: {provider: openai, model: gpt-4.1-mini, billing: metered}
+        creative: {provider: anthropic, model: claude-sonnet-5-5, billing: metered}

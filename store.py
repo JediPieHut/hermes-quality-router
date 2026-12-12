@@ -45,7 +45,10 @@ _ROUTES = (("finish", "fable"), ("review", "opus"), ("creative", "sonnet"), ("qu
            ("visual", "terra"), ("reason", "sol"), ("lead", "astra"), ("bulk", "deepseek(?: flash)?"),
            ("extract", "gemini neon"))
 _ROUTE_RX = [(r, re.compile(_USE + n + r"\b", re.I)) for r, n in _ROUTES]
-_ROUTE_RX.append(("review", re.compile(_LEAD + r"get (?:me )?a second opinion\b", re.I)))
+_SECOND_OPINION = ("review", re.compile(_LEAD + r"get (?:me )?a second opinion\b", re.I))
+_ROUTE_RX.append(_SECOND_OPINION)
+_ROLE_RX = [(role, re.compile(_USE + rf"(?:(?:the )?{role} role|option {role})\b", re.I))
+            for role, _ in _ROUTES] + [_SECOND_OPINION]
 _SUBS_RX = re.compile(_LEAD + r"(?:use |keep (?:this |it )?)?subscriptions?[ -]only\b", re.I)
 _CHEAP_RX = re.compile(_LEAD + r"keep (?:this|it) cheap\b", re.I)
 _ALL_OUT_RX = re.compile(_LEAD + r"go all out\b", re.I)
@@ -54,6 +57,11 @@ _BUILD_RX = re.compile(
     r"applications?|plugins?|scripts?|tools?|bots?|servers?|databases?|landing pages?|components?|pages?)|"
     r"(?:fix|debug|patch)\b[^.?!\n]{0,25}\b(?:bugs?|errors?|crash(?:es)?|issues?|tests?|builds?|code))\b", re.I)
 _TIER_REASON = {"everyday": "Everyday chosen", "professional": "Professional chosen", "exceptional": "Exceptional chosen"}
+
+
+def custom_id(sid):
+    """Never transfer the stock budget's chat permission to uncapped custom routes."""
+    return "\x00custom:" + sid if sid else ""
 
 
 def _dir() -> Path:
@@ -149,15 +157,16 @@ def set_mode(sid, selected, subscriptions_only) -> dict:
     return current(sid)
 
 
-def turn(sid, text) -> dict:
+def turn(sid, text, *, custom=False) -> dict:
     selected, pinned, _ = _row(sid)
     raw = _CONDUIT.sub("", text or "", count=1)
     clean = _QUOTED.sub(" ", raw)
-    route = next((r for r, rx in _ROUTE_RX if rx.search(clean)), "")
+    route = next((r for r, rx in (_ROLE_RX if custom else _ROUTE_RX) if rx.search(clean)), "")
     one_subs, cheap, all_out = (bool(rx.search(clean)) for rx in (_SUBS_RX, _CHEAP_RX, _ALL_OUT_RX))
     auto = selected == "auto"
     if auto:
-        eff, reason = _policy().classify(raw)
+        policy = _policy()
+        eff, reason = policy.classify(raw, stock_aliases=False) if custom else policy.classify(raw)
         if eff == "everyday" and _BUILD_RX.search(clean):
             eff, reason = "professional", "This looks like building or fixing software."
     else:

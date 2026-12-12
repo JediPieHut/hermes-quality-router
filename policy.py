@@ -46,11 +46,13 @@ def _hit(pattern, sentence):
     return False
 
 
-def classify(text):
+def classify(text, *, stock_aliases=True):
     """Return (tier, reason). Quoted text, negated phrases and Conduit lines are ignored."""
     sents = _sentences(text)
-    if any(_FABLE.search(s) or _hit(_EX, s) for s in sents):
-        return "exceptional", "This looks high stakes, so it gets the strongest route."
+    if any((stock_aliases and _FABLE.search(s)) or _hit(_EX, s) for s in sents):
+        why = ("This looks high stakes, so it gets the strongest route." if stock_aliases
+               else "This looks high stakes and calls for an extra pass.")
+        return "exceptional", why
     if any(_hit(_PRO, s) for s in sents):
         return "professional", "This looks like code, analysis or substantial drafting."
     return "everyday", "This looks like a simple everyday request."

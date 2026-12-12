@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import importlib.util
 import json
 import sqlite3
 import sys
 import time
 from pathlib import Path
-from types import ModuleType
+from threading import Lock
 
 from hermes_constants import get_hermes_home
 
@@ -26,6 +27,7 @@ except Exception:  # pragma: no cover
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = "_quality_router_api_" + hashlib.sha256(str(ROOT).encode()).hexdigest()
+_PACKAGE_LOCK = Lock()
 SLOTS = ("claude", "fable", "gpt", "session")
 MAX_SID = 200
 MAX_EVENTS = 12
@@ -38,9 +40,17 @@ class ApiError(Exception):
 
 
 def _sibling(name):
-    package = ModuleType(PACKAGE)
-    package.__path__ = [str(ROOT)]
-    sys.modules.setdefault(PACKAGE, package)
+    # Load the package by path so custom can share its role definitions.
+    with _PACKAGE_LOCK:
+        if PACKAGE not in sys.modules:
+            spec = importlib.util.spec_from_file_location(PACKAGE, ROOT / "__init__.py")
+            package = importlib.util.module_from_spec(spec)
+            sys.modules[PACKAGE] = package
+            try:
+                spec.loader.exec_module(package)
+            except BaseException:
+                sys.modules.pop(PACKAGE, None)
+                raise
     return importlib.import_module(f"{PACKAGE}.{name}")
 
 
@@ -128,18 +138,31 @@ def _runs(sid):
     return out
 
 
-def _view(sid, store):
-    c = store.current(sid)
-    metered = _sibling("spend").metered_enabled()
-    evs = sorted(store.events(sid, MAX_EVENTS) + _runs(sid), key=lambda e: e["at"] or 0, reverse=True)[:MAX_EVENTS]
-    return {"sid": sid, "selected": c["selected"], "effective": c["effective"],
-            "subscriptions_only": not metered or c["pinned_subs"], "metered_enabled": metered,
-            "reason": c["reason"], "usage": _usage(),
-            "events": evs, "updated": _sample_time()}
+def _routing():
+    # A bad custom config must not fall back to stock routing or allow a write.
+    custom = _sibling("custom").dashboard_info()
+    if custom is None:
+        return _sibling("spend").metered_enabled(), None
+    return custom["metered_enabled"], custom["roles"]
+
+
+def _view(sid, store, metered, roles):
+    key = store.custom_id(sid) if roles is not None else sid
+    c = store.current(key)
+    evs = sorted(store.events(key, MAX_EVENTS) + _runs(sid), key=lambda e: e["at"] or 0, reverse=True)[:MAX_EVENTS]
+    view = {"sid": sid, "selected": c["selected"], "effective": c["effective"],
+            "subscriptions_only": c["pinned_subs"], "metered_enabled": metered,
+            "reason": c["reason"], "events": evs}
+    if roles is None:
+        view.update(subscriptions_only=not metered or c["pinned_subs"], usage=_usage(), updated=_sample_time())
+    else:
+        view.update(roles=roles, usage={}, updated=None)
+    return view
 
 
 def status(sid):
-    return _view(_check(sid), _sibling("store"))
+    sid = _check(sid)
+    return _view(sid, _sibling("store"), *_routing())
 
 
 def set_mode(body):
@@ -149,11 +172,13 @@ def set_mode(body):
     if not isinstance(subs, bool) or sel not in ("auto", "everyday", "professional", "exceptional"):
         raise ApiError(400, "Invalid mode")
     sid = _check(sid)
+    metered, roles = _routing()
     store = _sibling("store")
-    if not _sibling("spend").metered_enabled():
-        subs = store.current(sid)["pinned_subs"]  # a mode change must not change the stored preference
-    store.set_mode(sid, sel, subs)
-    return _view(sid, store)
+    key = store.custom_id(sid) if roles is not None else sid
+    if not metered:
+        subs = store.current(key)["pinned_subs"]  # a mode change must not change the stored preference
+    store.set_mode(key, sel, subs)
+    return _view(sid, store, metered, roles)
 
 
 if APIRouter is not None:

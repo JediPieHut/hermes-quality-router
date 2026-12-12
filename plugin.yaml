@@ -1,7 +1,7 @@
 name: quality-router
 label: Quality router
 kind: standalone
-version: 0.1.0
+version: 0.2.0
 author: brookewhatnall
 license: MIT
 config_schema:
@@ -9,13 +9,13 @@ config_schema:
     type: secret
     env: OPENROUTER_API_KEY
     label: OpenRouter API key (optional)
-    description: Only for metered work. Uses the shared Hermes OpenRouter key. Leave blank for subscription routing.
+    description: Shared Hermes OpenRouter key. Leave blank if you do not use OpenRouter.
 description: >
-  Delegation backend "quality" plus a pre_llm_call hint and a per-chat /quality
-  command. Routes subagent tasks across Codex and Claude subscriptions first,
-  with an opt-in OpenRouter spending guard for bulk and extraction work.
+  Choose a quality mode per chat and assign specialist roles to Hermes providers.
+  Use your own API keys, subscriptions or local models, or start with the
+  quota-aware Codex and Claude preset.
 requires_hermes: ">=1.0.2"
 provides_tools: []
 provides_hooks:
   - pre_llm_call
-provides_middleware: [llm_execution]
+provides_middleware: [llm_execution, tool_execution]
