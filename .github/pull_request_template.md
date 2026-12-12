@@ -1,9 +1,7 @@
-## What changes for the person using Hermes?
+## What changes for someone using Hermes?
 
-## Example before and after
+Show one example before and after the change. Use sample data only.
 
-## Tests run
+## What did you test?
 
-## New permissions, costs or data access
-
-Please use sample data only.
+## Does this change permissions, costs or data access?

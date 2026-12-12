@@ -132,7 +132,7 @@ def _provider_class():
 
             asked = str(task.get(PARAMETER) or "")
             if asked and asked not in ROUTES:
-                raise DelegationRouteError(f"Unknown option {asked!r}; use one of: {', '.join(ROUTES)}.")
+                raise DelegationRouteError(f"Unknown option {asked!r}. Choose one of: {', '.join(ROUTES)}.")
             try:
                 configured = custom.parse(config)
             except ValueError as exc:
@@ -155,7 +155,7 @@ def _provider_class():
                     chosen = FALLBACK
                     unavailable = ("metered and not allowed in this chat" if requested in configured.roles
                                    else "not configured")
-                    reason = f"The requested worker is {unavailable}; used the configured reason worker."
+                    reason = f"The requested worker is {unavailable}. Used the configured reason worker instead."
                 else:
                     raise DelegationRouteError(
                         "No eligible worker for this request: the configured reason route is metered. "
@@ -175,7 +175,7 @@ def _provider_class():
                                                explicit=bool(explicit and explicit == requested))
             except Exception:
                 logger.warning("quality: policy failed; using the subscription default", exc_info=True)
-                usage, chosen, reason = {}, FALLBACK, "Policy unavailable; used the default subscription model."
+                usage, chosen, reason = {}, FALLBACK, "Routing policy unavailable. Used the default subscription model."
             if chosen not in ROUTES:
                 chosen, reason = FALLBACK, "Unknown route; used the default subscription model."
             if _is_paid(chosen):
@@ -274,7 +274,7 @@ def _status(state: Mapping[str, Any], enabled: bool, configured: custom.CustomRo
         elif blocked and any(worker.billing == "local" for worker in eligible.values()):
             subs += " (local workers also allowed)"
         if eligible and FALLBACK not in eligible:
-            subs += "; default worker unavailable, choose an eligible role explicitly"
+            subs += "; choose an eligible role explicitly (the default worker is unavailable)"
         if not enabled:
             subs += "; metered routing disabled for this profile"
     return (f"Quality: {state.get('selected') or 'auto'} (now {state.get('effective') or 'everyday'}), "
@@ -290,15 +290,15 @@ def _command(raw_args: str = "", session_id: str = "", session_agent: Any = _UNS
     if word and word not in MODES + ("subscriptions", "metered"):
         return USAGE
     if not sid or (word and session_agent is None):  # explicit no agent: the id is provisional
-        return "Open a chat first: /quality applies to one chat."
+        return "Open a chat before using /quality."
     from . import store
 
     try:
         configured = custom.load_config()
         enabled = configured.allow_metered if configured is not None else metered_enabled()
         if word == "metered" and not enabled:
-            hint = ("Set delegation.backends.quality.allow_metered: true to enable it."
-                    if configured is not None else "Only a local operator can enable it.")
+            hint = ("Set delegation.backends.quality.allow_metered: true to allow it for this profile."
+                    if configured is not None else "Only a local operator can enable it for this profile.")
             return f"Metered routing is disabled for this profile. {hint}"
         if configured is not None:
             sid = store.custom_id(sid)
@@ -307,9 +307,9 @@ def _command(raw_args: str = "", session_id: str = "", session_agent: Any = _UNS
             return f"{_status(state, enabled, configured)}\n{USAGE}"
         selected = word if word in MODES else (state.get("selected") or "auto")
         subs = bool(state.get("pinned_subs", state.get("subscriptions_only"))) if word in MODES else word == "subscriptions"
-        return _status(store.set_mode(sid, selected, subs), enabled, configured) + " Applies from your next message."
+        return _status(store.set_mode(sid, selected, subs), enabled, configured) + " Changes apply starting with your next message."
     except Exception as exc:
-        return f"Quality not changed: {exc}"
+        return f"Quality command failed: {exc}"
 
 
 def register(ctx) -> None:
@@ -329,5 +329,5 @@ def register(ctx) -> None:
     ctx.register_delegation_provider(provider)
     ctx.register_hook("pre_llm_call", _pre_llm_call)
     ctx.register_command("quality", _command,
-                         description="Show or set this chat's quality mode (applies next message)",
+                         description="Show or change this chat's quality mode and metered routing preference. Changes apply next message.",
                          args_hint="[auto|everyday|professional|exceptional|subscriptions|metered]")

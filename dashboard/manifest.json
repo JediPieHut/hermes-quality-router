@@ -1,7 +1,7 @@
 {
   "name": "quality-router",
   "label": "Quality router",
-  "description": "Per-chat model routing switches and status for the desktop app.",
+  "description": "Routing controls and status for each chat in Hermes Desktop.",
   "icon": "Route",
   "version": "0.2.0",
   "tab": { "path": "/quality-router", "hidden": true },

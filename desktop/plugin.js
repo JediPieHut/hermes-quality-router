@@ -45,7 +45,7 @@ const tint = (hex, pct) => `color-mix(in srgb, ${hex} ${pct}%, transparent)`
 // ---- model ------------------------------------------------------------------
 
 const MODES = [
-  { key: 'auto', label: 'Auto', hint: 'Picks for each message' },
+  { key: 'auto', label: 'Auto', hint: 'Chooses a mode for each message' },
   { key: 'everyday', label: 'Everyday', hint: 'Quick, light work' },
   { key: 'professional', label: 'Professional', hint: 'Build, test and review' },
   { key: 'exceptional', label: 'Exceptional', hint: 'Fable when available' }
@@ -156,7 +156,7 @@ export function createController({ rest, getSid, getOwner }) {
       try { data = validateStatus(await rest(`/status?sid=${encodeURIComponent(sc.sid)}`), sc.sid); failed = !data } catch { failed = true }
       const now = scope()
       if (now.key !== sc.key || writes !== startedAt) return set({ loading: false })
-      if (failed) return set({ loading: false, error: s.data && dataKey === sc.key ? "Couldn't refresh. Showing the last reading." : "Couldn't load routing." })
+      if (failed) return set({ loading: false, error: s.data && dataKey === sc.key ? "Couldn't refresh routing status. Showing the last update." : "Couldn't load routing status. Select Refresh to try again." })
       dataKey = sc.key
       set({ data, error: null, loading: false })
     },
@@ -239,7 +239,7 @@ const S = {
 // ---- rendering --------------------------------------------------------------
 
 const DISABLED_COPY = {
-  'no-chat': 'Start a chat first. Routing is set per chat, once it has a first message.',
+  'no-chat': 'Routing controls are available after your first message.',
   profile: 'Model routing is only available in the default profile.'
 }
 
@@ -286,7 +286,7 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
   const edge = jsx('span', { style: S.edge, 'aria-hidden': true })
   if (disabled) return jsxs('div', { children: [edge, head, jsx('p', { style: S.reason, children: DISABLED_COPY[disabled] })] })
   const err = error ? jsx('p', { role: 'alert', style: S.alert, children: error }) : null
-  if (!data) return jsxs('div', { children: [edge, head, error ? err : jsx('p', { role: 'status', style: S.reason, children: 'Loading routing…' })] })
+  if (!data) return jsxs('div', { children: [edge, head, error ? err : jsx('p', { role: 'status', style: S.reason, children: 'Loading routing status…' })] })
 
   const custom = Boolean(data.roles)
   const stale = !custom && data.updated !== null && now - data.updated > STALE_S
@@ -312,7 +312,7 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
         jsx('span', { style: S.track(data.subscriptions_only), 'aria-hidden': true, children: jsx('span', { style: S.knob(data.subscriptions_only) }) })]
     }),
     err,
-    stale ? jsx('p', { style: S.warn, children: 'This reading is out of date. Refresh to update it.' }) : null,
+    stale ? jsx('p', { style: S.warn, children: 'Usage data is out of date. Select Refresh to check for an update.' }) : null,
     ...(custom ? configuredRoles(data.roles, data.metered_enabled) : stockUsage(data.usage, now)),
     jsx('h3', { style: S.h, children: 'Recent model events' }),
     data.events.length
@@ -324,8 +324,8 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
           e.reason ? jsx('span', { style: { ...S.choiceHint, gridColumn: '1 / -1' }, children: e.requested && e.chosen !== e.requested ? `${cap(e.requested)} → ${cap(e.chosen)} · ${e.reason}` : e.reason }) : null
         ] }, `${e.at}-${i}`)
       }) })
-      : jsx('p', { style: S.choiceHint, children: 'Nothing yet for this chat.' }),
-    jsx('p', { style: S.note, children: 'Changes apply from your next message. Auto decides again on every message.' })
+      : jsx('p', { style: S.choiceHint, children: 'No model events for this chat yet.' }),
+    jsx('p', { style: S.note, children: 'Changes apply starting with your next message.' })
   ] })
 }
 
@@ -444,7 +444,7 @@ export default {
   id: ID,
   defaultEnabled: false,
   name: 'Quality router',
-  description: 'Per-chat model quality chip with usage and routing events.',
+  description: 'Choose a quality mode for each chat and see usage and recent model events.',
   register(ctx) {
     ctx.registerMany([{ id: 'chip', area: COMPOSER_AREAS.actions, order: 40, render: () => jsx(ScopedChip, { ctx }) }])
   }

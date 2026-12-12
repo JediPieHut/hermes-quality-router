@@ -50,8 +50,8 @@ def classify(text, *, stock_aliases=True):
     """Return (tier, reason). Quoted text, negated phrases and Conduit lines are ignored."""
     sents = _sentences(text)
     if any((stock_aliases and _FABLE.search(s)) or _hit(_EX, s) for s in sents):
-        why = ("This looks high stakes, so it gets the strongest route." if stock_aliases
-               else "This looks high stakes and calls for an extra pass.")
+        why = ("Auto picked Exceptional. The worker depends on availability." if stock_aliases
+               else "Auto picked Exceptional. Worker roles come from your configuration.")
         return "exceptional", why
     if any(_hit(_PRO, s) for s in sents):
         return "professional", "This looks like code, analysis or substantial drafting."

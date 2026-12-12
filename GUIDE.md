@@ -41,7 +41,7 @@ Run `hermes config path` to find the active profile's `config.yaml`. Merge one e
 
 <img src="docs/custom.png" width="352" alt="The custom Desktop panel lists assigned models and a switch to skip metered routes">
 
-*Desktop with the mixed example and sample events. Switch on **Skip metered routes** to keep local and subscription workers available without using roles you marked as metered.*
+*Desktop with the mixed example and sample events. Switch on Skip metered routes to keep local and subscription workers available without using roles you marked as metered.*
 
 ### One key, different jobs
 
@@ -62,7 +62,7 @@ Enter `/quality metered` in each chat that needs paid workers. If every worker i
 
 ### Mix providers or run locally
 
-To request a particular job, try `Use the review role to check this patch.` A worker needs a Hermes provider ID, that provider's exact model ID and a billing label. Pick a model with the capabilities its job needs, such as image input for screenshots. Some providers need a separate Hermes plugin. A successful route selection doesn't establish model access or tool support.
+Try `Use the review role to check this patch.` Each role needs a Hermes provider ID, an exact model ID and a billing label. Check that the model supports the task, such as image input for screenshots. Some providers need a separate Hermes plugin. Selecting a model does not confirm access or tool support.
 
 - `reason` is the required default. Map any of `visual`, `creative`, `quick`, `review`, `finish`, `lead`, `bulk` and `extract` to other models. Unassigned roles use `reason` when allowed. Custom maps replace the preset, so you don't need nine accounts or a Codex fallback.
 - Optionally set `reasoning_effort` on a role, for example `medium`, if that model supports it.
@@ -70,9 +70,13 @@ To request a particular job, try `Use the review role to check this patch.` A wo
 - For a local server or private gateway, define a named provider under `providers` as in [mixed.yaml](examples/mixed.yaml). Point `base_url` at the trusted endpoint. For authentication, use Hermes's `key_env` setting on that provider. Put neither a key nor a URL in a role. `127.0.0.1` means the machine running Hermes, which may be different from your Desktop client.
 - To combine a subscription with an API, replace `reason` in the OpenRouter example with `{provider: openai-codex, model: gpt-6.2-sol, billing: subscription}`. Use the actual model ID from your account. Your subscription can handle the default work while paid reviews remain optional.
 
-Use literal provider and model IDs. The router rejects `${...}` references in the `quality` block. An existing chat's permission to use the built-in preset's paid workers does not carry over to custom routes. Custom settings persist across edits to your map, so switch off metered routes before changing providers if you want to review access again.
+Use literal provider and model IDs. The router rejects `${...}` references in the `quality` block.
 
-Custom routes use Hermes's delegation provider resolver. They don't use the preset's quota readings, $25 OpenRouter guard, marker file or weekly model selection. Set spending limits at your providers. A separately scheduled benchmark keeps its own settings. Removing the custom `quality` block restores the preset.
+Switching from the preset to custom routes requires fresh permission for paid workers. Editing an existing custom setup keeps the chat's permission. Run `/quality subscriptions` before changing providers if you want to review access again.
+
+Hermes looks up each custom provider and its credentials. Custom routes bypass the preset's quota checks, $25 OpenRouter allowance, marker file and weekly model selection. Set spending limits at your providers. A separately scheduled benchmark keeps its own settings.
+
+To restore the preset, remove the custom `quality` block under `delegation.backends` and restart Hermes.
 
 ## Chat controls and Desktop
 
@@ -80,9 +84,11 @@ Custom routes use Hermes's delegation provider resolver. They don't use the pres
 
 *Built-in preset in Hermes Desktop with sample data. The label shows both your selection and the mode Auto chose for this message.*
 
-With `delegation.backend` set to `quality`, run `/quality` for the current setting or `/quality professional` to change it. `/quality auto` restores per-message classification. Changes apply from the next message and stay with that chat. For a one-turn instruction, try `Keep this cheap` (Everyday and subscriptions only) or `Get a second opinion` (requests the review role, Opus in the built-in preset).
+With `delegation.backend` set to `quality`, run `/quality` to see the current mode. Use `/quality professional` to set it or `/quality auto` to let Hermes choose again. A change applies from the next message and stays with that chat.
 
-In Hermes Desktop, open the routing chip beside the composer to change modes and see recent events. The built-in preset shows **Subscriptions only**, usage and reset times. Custom setups show configured roles and, where enabled, **Skip metered routes**. The chip supports existing chats in the default profile. `/quality metered` allows paid workers in the current chat, and `/quality subscriptions` turns them off again.
+For one request, try `Keep this cheap` (Everyday with metered workers off) or `Get a second opinion` (the review role, Opus in the preset).
+
+In Hermes Desktop, open the routing chip beside the composer to change modes and see recent events. The built-in preset shows **Subscriptions only**, usage and reset times. Custom setups show configured roles and, where enabled, Skip metered routes. The chip supports existing chats in the default profile. `/quality metered` allows paid workers in the current chat, and `/quality subscriptions` turns them off again.
 
 If your Desktop client doesn't show the chip, use the helper on a machine with both Hermes and Desktop installed:
 
@@ -108,7 +114,7 @@ These are the built-in assignments. The preset uses `openai-codex` and the exper
 | `bulk` | DeepSeek Flash via OpenRouter by default | Processes high volumes of public text, such as batches of notices. |
 | `extract` | Gemini Neon via OpenRouter by default | Pulls exact fields from bounded, more complex public documents. |
 
-When GPT usage is under pressure and Claude has capacity, the policy can send default Everyday work to Haiku or Professional work to Sonnet. Missing readings can block automatic Opus or Fable use. Naming a specialist can override some preferences, but it can't restore an exhausted usage window or enable a paid route.
+When GPT usage is high and Claude has room, the policy can send default Everyday work to Haiku or Professional work to Sonnet. Missing readings can block automatic Opus or Fable use. Naming a specialist can override some preferences, but it can't restore an exhausted usage window or enable a paid route.
 
 ## How the preset handles usage limits
 
@@ -116,7 +122,7 @@ Auto uses local English rules to classify a message. The `pre_llm_call` hook ski
 
 The `quality` backend checks GPT and Claude weekly usage, Claude's session window and Fable's weekly window. It caches complete readings for five minutes and partial readings for one minute.
 
-The preset adjusts routing at 65%, 80% and 90% usage, with more flexibility near a reset. For example, if GPT is at 82% with days to go and both Claude windows are below 65%, Sonnet can take a Professional reasoning task. An explicit request for Sol keeps it on Sol.
+The preset adjusts routing at 65%, 80% and 90% usage. It can ease a restriction as a reset approaches. For example, if GPT is at 82% with days to go and both Claude windows are below 65%, Sonnet can take a Professional reasoning task. An explicit request for Sol keeps it on Sol.
 
 To save Fable's allowance for the final draft, try `Go all out. Use Fable to write the launch announcement from the verified release notes.` If Fable is out of quota, the preset can try Opus and then Sol.
 
@@ -166,7 +172,7 @@ hermes cron create "0 9 * * 1" --name "Quality Router benchmark" --script weekly
 
 The job checks the OpenRouter catalogue for new, changed and removed models. It tests a shortlist with synthetic notices and document revisions, never your conversations. It reserves up to $0.50 per week for probes, subject to key balance checks. No model gets tools during these tests.
 
-A challenger has to pass all four cases for its role, meet endpoint health and latency requirements and win two weeks running. Against a perfect incumbent it must also be at least 20% cheaper on the test workload. Those small tests measure these two tasks only.
+A new model has to pass all four cases for its role, meet endpoint health and latency requirements and win two weeks running. If the current model got every case right, the new one must also cost at least 20% less on the test workload. Those small tests measure these two tasks only.
 
 Only route data changes. The job saves the previous snapshot and never downloads code. A malformed or expired snapshot (15 days) sends unpriced roles back to Sol. Without a snapshot, the bundled routes apply. See [the decision code](weekly.py) and [test cases](or_probes.py).
 

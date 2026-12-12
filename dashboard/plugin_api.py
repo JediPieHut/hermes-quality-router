@@ -133,7 +133,7 @@ def _runs(sid):
         n = calls or 0
         out.append({"at": start, "requested": None, "chosen": None, "model": model,
                     "status": ("ran" if n else "unavailable") if end else "running",
-                    "reason": f"{n} call{'' if n == 1 else 's'}" + (f", cost {cost_status}" if paid and cost_status else ""),
+                    "reason": f"{n} API call{'' if n == 1 else 's'}" + (f", cost status: {cost_status}" if paid and cost_status else ""),
                     "cost": cost})
     return out
 

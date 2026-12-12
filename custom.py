@@ -63,7 +63,7 @@ def parse(delegation: Mapping) -> CustomRoutes | None:
     except Exception:
         raise ValueError(f"Cannot validate the literal {_PATH} settings.") from None
     if interpolated:
-        raise ValueError(f"{_PATH} requires literal IDs. Set key_env in your Hermes provider instead.")
+        raise ValueError(f"{_PATH} requires literal IDs, not environment variable references. Set key_env in your Hermes provider for credentials.")
     entries = settings["routes"]
     if not isinstance(entries, Mapping) or "reason" not in entries:
         raise ValueError(f"{_PATH}.routes must be a mapping with a reason route.")

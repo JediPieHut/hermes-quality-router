@@ -14,9 +14,9 @@ if __name__ == "__main__":
     try:
         from hermes_constants import get_hermes_home
     except ImportError:
-        raise SystemExit("Use a Hermes Python interpreter with Hermes importable.") from None
+        raise SystemExit("Run this script with the Python interpreter used by Hermes.") from None
     if Path(get_hermes_home()).resolve() != home:
-        raise SystemExit("The active Hermes profile does not match the script location.")
+        raise SystemExit("Run this script with the Hermes profile that contains it.")
     root = home / "plugins" / "quality-router"
     if not (root / "plugin.yaml").is_file():
         raise SystemExit("Install quality-router in the same profile first.")

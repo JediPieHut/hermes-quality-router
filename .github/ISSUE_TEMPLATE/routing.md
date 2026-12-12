@@ -3,14 +3,16 @@ name: Unexpected routing decision
 about: Show a small example of a task going to the wrong specialist
 ---
 
-**Hermes version, plugin version and operating system**
+### Which versions of Hermes and Quality Router are you using? What operating system?
 
-**Mode and subscriptions-only setting**
+### Which mode did you choose? Were metered workers allowed?
 
-**A fictional request that reproduces the problem**
+### What request triggered the decision?
 
-**Which route did you expect, and why?**
+Use a made-up example. Leave out chat IDs, credentials, personal information and screenshots of real accounts.
 
-**Which model actually ran?**
+### Which model did you expect, and why?
 
-Please remove chat IDs, credentials, personal information and screenshots of real accounts.
+### Which model did Hermes select? Which one ran?
+
+If you use Desktop, check Recent model events for the decision and the run.

@@ -92,16 +92,16 @@ def call(key, model, rates, payload, week):
     cost = ((size + 1200) * rates[0] + 900 * rates[1]) / 1e6
     used, limit = credit()
     if used is None or not 0 <= used < min(limit, 25) - 1:
-        raise Stop("Not enough OpenRouter headroom")
+        raise Stop("OpenRouter usage is unknown or too high to run the test")
     hold = budget.reserve(cost, used, limit)
     if hold is None:
-        raise Stop("Budget unavailable")
+        raise Stop("Could not reserve OpenRouter budget for the test")
     try:
         debit(week, cost)
         result = post(key, body)
         billed = result.get("usage", {}).get("cost")
         if type(billed) not in (int, float) or not 0 <= billed <= cost:
-            raise Stop("Unverified test price")
+            raise Stop("The reported test cost is missing, invalid or above the estimate")
         if result.get("model") != model:
             raise ValueError("model mismatch")
         return result
@@ -329,5 +329,5 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         key = get_secret("OPENROUTER_API_KEY")
         if not key:
-            raise Stop("No OpenRouter key in this profile")
+            raise Stop("OPENROUTER_API_KEY is not available in this profile")
         print(refresh(key, week))

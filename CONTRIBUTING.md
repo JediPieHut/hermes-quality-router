@@ -1,17 +1,17 @@
 # Contributing to Quality Router
 
-The most useful bug report is a routing decision you disagree with. Give us a made-up request that triggers it, the mode, the route you expected and the route you got. If a reset was close, include the approximate time left. Please leave your actual chat, account screenshots and logs out of the issue.
+If Hermes chose the wrong model, [show us a request that reproduces it](https://github.com/brookewhatnall/hermes-quality-router/issues/new/choose). Use made-up data. Include the mode, the model you expected and the one that ran. If a reset was close, mention roughly how long was left. Leave out real chats, account screenshots and logs.
 
 ## Good places to start
 
-- **Language support.** Auto uses English phrases. Add examples where a quote or a negation should *not* change the route, as well as examples that should.
-- **A new specialist.** Explain which task it handles better and which model should take over when usage is unknown. A higher leaderboard score alone does not tell us that.
-- **Benchmark cases.** Write short synthetic documents with a single checkable answer. Include a correction, a distracting date or an ID with a leading zero. Never use real customer records.
-- **Desktop.** Try a narrow window, a larger font or two chats with different modes. Check keyboard navigation and the subscriptions switch.
+- Try Auto in another language. Include a request that should change the mode and a quoted or negated version that should not.
+- Suggest a specialist. Show a task it handles better and which model should take over if usage data is missing.
+- Write a benchmark case with one checkable answer. Try a corrected date or an ID with a leading zero. Never use real customer records.
+- Test Desktop in a narrow window or with a larger font. Try the keyboard controls and check that two chats can keep different modes and spending settings.
 
 ## Run the tests
 
-Fork the repo, clone your fork and work on a branch. Use a disposable environment. The test suite needs neither API keys nor a logged-in provider. Do not run `weekly_openrouter.py` as a test: it is a separate, paid operation.
+Fork the repo, clone your fork and work on a branch. Use a disposable environment. The tests run without API keys or a provider login. Do not run `weekly_openrouter.py` as a test: it is a separate, paid operation.
 
 With Python 3.14, Git and Node 22.22.1, from the project root on Linux or macOS:
 

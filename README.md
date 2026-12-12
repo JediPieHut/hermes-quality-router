@@ -2,7 +2,24 @@
 
 # Hermes Quality Router
 
-A local model can fix a CSV export bug and a model on OpenRouter can review the patch. Quality Router lets [Hermes Agent](https://github.com/NousResearch/hermes-agent) delegate both jobs without switching your main chat model.
+Ask [Hermes Agent](https://github.com/NousResearch/hermes-agent) to fix a bug. A local model can write the patch and Claude can review it, all without switching your main chat model.
+
+Quality Router is an open-source plugin. Use the Codex and Claude preset or mix your own subscriptions, APIs and local models.
+
+[Install](#install) · [Model setup](#use-your-own-models) · [Desktop preview](#pick-a-mode-for-this-chat)
+
+## What the router does
+
+The Codex and Claude preset checks **how much time is left before your limits reset**. An offline test simulated 82% weekly GPT usage and 40% usage for both Claude limits (session and weekly). With three days until the GPT reset, the preset chose Sonnet. With one hour left, it chose Sol for the same Professional task. [How the preset decides](GUIDE.md#how-the-preset-handles-usage-limits)
+
+| Feature | What you can do |
+| --- | --- |
+| [Nine specialist roles](GUIDE.md#which-model-does-what) | Assign models to coding, screenshots, writing, quick edits, independent review, final drafts, technical decisions, bulk classification and data extraction. |
+| Per-chat modes | Pin a mode or let Auto choose per message. Ask for a second opinion just for one task. |
+| [Fallbacks](GUIDE.md#use-your-own-models) | The preset can try Opus if Fable is out of quota. Unassigned custom roles use your default worker when allowed. |
+| [Desktop history](GUIDE.md#chat-controls-and-desktop) | See which model the router chose, which one ran and when your subscriptions reset. |
+| Spending controls | Enable metered workers for one chat. They stay off by default in others. |
+| [Weekly OpenRouter tests](GUIDE.md#optional-openrouter-workers-in-the-built-in-preset) | Compare models on sample classification and extraction tasks. A replacement must win twice in a row. This paid preset option is off by default. |
 
 ## Install
 
@@ -20,20 +37,20 @@ python3 "${HERMES_HOME:-$HOME/.hermes}/plugins/quality-router/setup_quality_rout
 
 ## Use your own models
 
-Choose a setup before your first task:
-
-- **Codex and Claude:** Keep the [built-in preset](GUIDE.md#which-model-does-what). It checks remaining usage and can switch workers as you approach a limit.
+- **Codex and Claude:** Keep the [built-in preset](GUIDE.md#which-model-does-what). Sign in to Codex for the default worker. Claude roles need access to the experimental Claude subscription provider.
 - **Your own providers:** Merge the [local](examples/local.yaml), [OpenRouter](examples/openrouter.yaml) or [mixed](examples/mixed.yaml) example into `config.yaml` (find it with `hermes config path`). [Configure credentials in Hermes](https://hermes-agent.nousresearch.com/docs/integrations/providers). No subscription required.
 
 Restart Hermes and any connected gateway when idle. Send a message in a new chat, then enter `/quality`. You should see Auto with metered workers off.
 
-**Using paid APIs?** Custom metered workers need `allow_metered: true` and `/quality metered` in each chat. Custom routes have no built-in spending cap. Set limits with your provider. `/quality subscriptions` turns metered workers off again. These controls don't cover your main model.
+For custom paid APIs, set `allow_metered: true` in your custom configuration, then enter `/quality metered` in the chat. Use `/quality subscriptions` to switch paid workers off again.
+
+Set spending limits with your provider. Custom routes have no built-in cap. The chat switch does not cover your main model. [What providers receive](GUIDE.md#data-and-permissions)
 
 ## Pick a mode for this chat
 
 | Mode | When to use it |
 | --- | --- |
-| Auto | Let Hermes choose a mode for each message. |
+| Auto | Let Hermes choose using local rules for English requests. |
 | Everyday | Answer a quick question or make a small edit. |
 | Professional | Fix a bug, run tests and ask for an independent review. |
 | Exceptional | Give a specialist a short brief for the final draft or concept. |
@@ -42,6 +59,15 @@ Try `/quality professional`, then ask:
 
 > Fix the CSV export bug and add a unit test. Get a second opinion on the patch.
 
-Your main model decides whether to delegate. In Hermes Desktop, open the control beside the message box to see routing decisions and recorded runs. Switch back with `/quality auto`.
+Your main model decides whether to delegate. Switch back with `/quality auto` or use the control beside the message box in Hermes Desktop.
+
+<details>
+<summary>Compare the subscription preset and a custom setup in Desktop</summary>
+
+<img src="docs/panel.png" width="310" alt="Preset showing subscription usage, reset times and recent runs"> <img src="docs/custom.png" width="310" alt="Custom setup showing assigned models and the switch to skip metered routes">
+
+Sample data. Desktop controls require an existing chat on the default profile.
+
+</details>
 
 [Setup guide](GUIDE.md) · [Desktop controls](GUIDE.md#chat-controls-and-desktop) · [Report a routing issue](https://github.com/brookewhatnall/hermes-quality-router/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT licence](LICENSE)
