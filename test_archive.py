@@ -12,6 +12,23 @@ from evaluation import check, score
 from test_score import ToyPolicy, row
 
 
+ARCHIVE_FILES = (
+    'policy.py', 'evaluation/score.py', 'evaluation/decisions.py', 'evaluation/check.py',
+    'evaluation/probes.json', 'evaluation/locks.json', 'test_auto.py',
+    'evaluation/results/dev.json', 'evaluation/results/decisions.json',
+)
+
+
+class FixturePolicy(ToyPolicy):
+    def __init__(self, predicted):
+        super().__init__(predicted, 'unused')
+        self.MODELS = {'reason': 'Sol', 'review': 'Opus', 'finish': 'Fable'}
+
+    def decide(self, requested, tier, subscriptions_only, usage, *, explicit, now):
+        routes = {'everyday': 'reason', 'professional': 'review', 'exceptional': 'finish'}
+        return routes[tier], 'synthetic route'
+
+
 class MemoryPath:
     def __init__(self, files, name=PurePosixPath('.')):
         self.files = files
@@ -29,27 +46,33 @@ class MemoryPath:
 
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
+        guard = patch('subprocess.run', side_effect=AssertionError('no real CLI in synthetic tests'))
+        guard.start()
+        self.addCleanup(guard.stop)
         self.dev = [row('d', 'practice', 'Stack the red blocks.')]
         self.final = [row('f', 'held-out', 'Sort the yellow blocks.', ambiguous=True, split='final')]
-        self.files = {'policy.py': b'frozen candidate', 'evaluation/score.py': b'frozen scorer'}
+        self.files = {name: b'# synthetic frozen file\n' for name in ARCHIVE_FILES}
         self.root = MemoryPath(self.files)
-        self.store('evaluation/freeze.json', {
-            name: self.digest(name) for name in ('policy.py', 'evaluation/score.py')
-        } | {'note': 'other entries do not change the required pins'})
         self.store('evaluation/probes.json', [{'prompt': 'Put away the green blocks.'}])
         self.write_rows()
         for split, rows in (('dev', self.dev), ('final', self.final)):
-            predicted = {r['prompt']: 'everyday' for r in rows}
-            report = score.evaluate(rows, self.dev, ToyPolicy(predicted, 'old'),
-                                    ToyPolicy(predicted, 'new'))
+            original = FixturePolicy({r['prompt']: 'professional' for r in rows})
+            revised = FixturePolicy({r['prompt']: 'exceptional' for r in rows})
+            report = score.evaluate(rows, self.dev, original, revised)
             self.store(f'evaluation/results/{split}.json', report | {'split': split})
         self.store('evaluation/results/decisions.json', {'mismatches': []})
+        self.seal()
 
     def digest(self, name):
         return hashlib.sha256(self.files[name]).hexdigest()
 
     def store(self, name, data):
         self.files[name] = json.dumps(data).encode()
+
+    def seal(self):
+        self.store('evaluation/freeze.json', {
+            name: self.digest(name) for name in ARCHIVE_FILES
+        } | {'note': 'other entries do not change the required pins'})
 
     def write_rows(self):
         for split, rows in (('dev', self.dev), ('final', self.final)):
@@ -75,14 +98,24 @@ class ArchiveTests(unittest.TestCase):
             [sys.executable, '-BS', '-m', *args] for args in expected
         ])
 
-    def test_frozen_sources_must_match(self):
-        for name in ('policy.py', 'evaluation/score.py'):
+    def test_frozen_files_must_match(self):
+        for name in ARCHIVE_FILES:
             with self.subTest(name=name):
                 original = self.files[name]
                 self.files[name] += b' changed'
                 with self.assertRaisesRegex(ValueError, rf'{name}: SHA-256 mismatch'):
-                    self.check_archive()
+                    check._check_freeze(self.root)
                 self.files[name] = original
+
+    def test_all_required_pins_must_be_present(self):
+        for name in ARCHIVE_FILES:
+            with self.subTest(name=name):
+                frozen = json.loads(self.files['evaluation/freeze.json'])
+                del frozen[name]
+                self.store('evaluation/freeze.json', frozen)
+                with self.assertRaisesRegex(ValueError, rf'missing SHA-256 for {name}'):
+                    check._check_freeze(self.root)
+                self.seal()
 
     def test_counts_and_dataset_digests_are_checked(self):
         with self.assertRaisesRegex(ValueError, r'dev.*expected 60.*got 1'):
@@ -94,11 +127,13 @@ class ArchiveTests(unittest.TestCase):
     def test_normalized_within_split_duplicates_and_probe_leaks_are_rejected(self):
         self.dev.append(row('d2', 'practice', '  STACK\tTHE RED BLOCKS.'))
         self.write_rows()
+        self.seal()
         with self.assertRaisesRegex(ValueError, r'duplicate normalized prompt'):
             check.check_archive(self.root, expected_counts={'dev': 2, 'final': 1})
         self.dev.pop()
         self.final[0]['prompt'] = ' PUT AWAY THE GREEN BLOCKS. '
         self.write_rows()
+        self.seal()
         with self.assertRaisesRegex(ValueError, r'probe.*overlap'):
             self.check_archive()
 
@@ -117,6 +152,19 @@ class ArchiveTests(unittest.TestCase):
                 self.store(name, report)
                 with self.assertRaisesRegex(ValueError, r'final\.json'):
                     self.check_archive()
+
+    def test_saved_final_route_mix_must_match_saved_tiers_not_just_totals(self):
+        name = 'evaluation/results/final.json'
+        original = self.files[name]
+        for kind, wrong in [('routes', {'finish': 1}), ('models', {'Fable': 1})]:
+            with self.subTest(kind=kind):
+                report = json.loads(original)
+                report['route_mix']['original'][kind] = wrong
+                self.store(name, report)
+                with (patch('subprocess.run', return_value=SimpleNamespace(stdout=b'{}')) as run,
+                      self.assertRaisesRegex(ValueError, r'final\.json: route mix')):
+                    self.check_archive()
+                run.assert_not_called()
 
     def test_reproduced_cli_outputs_must_match_the_archive(self):
         dev = self.files['evaluation/results/dev.json']

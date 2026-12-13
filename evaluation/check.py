@@ -11,12 +11,23 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 
 COUNTS = {'dev': 60, 'final': 120}
-PINS = ('policy.py', 'evaluation/score.py')
+PINS = (
+    'policy.py', 'evaluation/score.py', 'evaluation/decisions.py', 'evaluation/check.py',
+    'evaluation/probes.json', 'evaluation/locks.json', 'test_auto.py',
+    'evaluation/results/dev.json', 'evaluation/results/decisions.json',
+)
 CLASSIFIERS = ('original', 'majority', 'revised')
+# Expected outcomes for the archived subscription-only, non-explicit finish request.
+FINISH_SCENARIO = {
+    'everyday': ('reason', 'Sol'),
+    'professional': ('review', 'Opus'),
+    'exceptional': ('finish', 'Fable'),
+}
 
 
 def _unique_keys(pairs):
@@ -31,7 +42,7 @@ def _unique_keys(pairs):
 def _check_freeze(root):
     freeze = json.loads((root / 'evaluation/freeze.json').read_bytes(), object_pairs_hook=_unique_keys)
     if not isinstance(freeze, dict):
-        raise ValueError('freeze.json: expected a flat object with source digests')
+        raise ValueError('freeze.json: expected a flat object with file digests')
     for name in PINS:
         expected = freeze.get(name)
         if not isinstance(expected, str) or not re.fullmatch(r'[0-9a-f]{64}', expected):
@@ -66,16 +77,6 @@ def _check_prompts(splits, probes, normalize):
             seen.add(prompt)
 
 
-def _valid_mix(mix, n):
-    return (isinstance(mix, dict) and set(mix) == set(CLASSIFIERS) and all(
-        isinstance(counts, dict) and set(counts) == {'routes', 'models'} and all(
-            isinstance(counts[key], dict)
-            and all(type(value) is int and value > 0 for value in counts[key].values())
-            and sum(counts[key].values()) == n for key in ('routes', 'models')
-        ) for counts in mix.values()
-    ))
-
-
 def _audit_report(report, split, rows, majority, score):
     name = f'results/{split}.json'
 
@@ -100,16 +101,21 @@ def _audit_report(report, split, rows, majority, score):
                 f'prediction {row["id"]!r} has invalid classifier tiers')
         require(tiers['majority'] == majority, f'prediction {row["id"]!r} disagrees with dev majority')
 
-    recomputed = {}
+    recomputed, route_mix = {}, {}
     for name_ in CLASSIFIERS:
         triples = [(r['gold'], r['predictions'][name_], score._normalize(r['family'])) for r in saved]
         recomputed[name_] = score.metrics(triples)
         recomputed[name_]['clear_only'] = score.metrics(
             triple for r, triple in zip(saved, triples) if not r['ambiguous'])
+        counts = Counter(pred for _, pred, _ in triples)
+        route_mix[name_] = {
+            'routes': {FINISH_SCENARIO[tier][0]: count for tier, count in counts.items()},
+            'models': {FINISH_SCENARIO[tier][1]: count for tier, count in counts.items()},
+        }
     require(_same_json(report.get('classifiers'), recomputed), 'classifier metrics do not match predictions')
     require(_same_json(report.get('accuracy_delta_revised_minus_original'), score.family_bootstrap(saved)),
             'paired bootstrap does not match predictions')
-    require(_valid_mix(report.get('route_mix'), len(rows)), 'invalid route/model count totals')
+    require(_same_json(report.get('route_mix'), route_mix), 'route mix does not match saved tiers')
 
 
 def _run_cli(root, score, *args):

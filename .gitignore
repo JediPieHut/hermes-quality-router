@@ -9,6 +9,8 @@ __pycache__/
 *.sqlite*
 *.log
 *.jsonl
+!evaluation/dev.jsonl
+!evaluation/final.jsonl
 config.yaml
 auth.json
 quality-router.allow-metered
