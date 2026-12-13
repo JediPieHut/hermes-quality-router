@@ -1,0 +1,62 @@
+[
+  {
+    "prompt": "What is the postal code for the Empire State Building?",
+    "expected": "everyday",
+    "original": "professional"
+  },
+  {
+    "prompt": "What is the ZIP for the Empire State Building?",
+    "expected": "everyday",
+    "original": "everyday"
+  },
+  {
+    "prompt": "Is a ladybird a bug?",
+    "expected": "everyday",
+    "original": "professional"
+  },
+  {
+    "prompt": "Is a ladybird an insect?",
+    "expected": "everyday",
+    "original": "everyday"
+  },
+  {
+    "prompt": "Audit this portfolio, compare the live demos and rewrite the project descriptions.",
+    "expected": "professional",
+    "original": "everyday"
+  },
+  {
+    "prompt": "Analyse this portfolio, compare the live demos and rewrite the project descriptions.",
+    "expected": "professional",
+    "original": "professional"
+  },
+  {
+    "prompt": "Find out why our checkout charges customers twice after a timeout and add a regression test.",
+    "expected": "professional",
+    "original": "everyday"
+  },
+  {
+    "prompt": "Debug our checkout: it charges customers twice after a timeout. Add a regression test.",
+    "expected": "professional",
+    "original": "professional"
+  },
+  {
+    "prompt": "Design a migration from SQLite to Postgres with a rollback plan and zero downtime.",
+    "expected": "professional",
+    "original": "everyday"
+  },
+  {
+    "prompt": "Write a project plan for a migration from SQLite to Postgres with rollback and zero downtime.",
+    "expected": "professional",
+    "original": "professional"
+  },
+  {
+    "prompt": "Write the investor pitch that will decide our funding round.",
+    "expected": "exceptional",
+    "original": "exceptional"
+  },
+  {
+    "prompt": "Write the pitch for our investors that will decide our funding round.",
+    "expected": "exceptional",
+    "original": "everyday"
+  }
+]
