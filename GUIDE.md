@@ -4,7 +4,7 @@
 
 ## Installation options
 
-The [quick start](README.md#install) installs the current branch. To pin a [release](https://github.com/brookewhatnall/hermes-quality-router/releases), add `--ref` followed by the full 40-character commit SHA to the install command.
+The [quick start](README.md#install) installs the current branch. To pin a [release](https://github.com/JediPieHut/hermes-quality-router/releases), add `--ref` followed by the full 40-character commit SHA to the install command.
 
 The setup helper checks the active profile and refuses to replace another custom delegation backend. It doesn't change your main model, sign you in, enable spending or schedule a job.
 
@@ -13,7 +13,7 @@ If `/quality` is missing after a restart, check `hermes plugins info quality-rou
 <details>
 <summary>Install from a release ZIP or a local checkout</summary>
 
-Extract the [release](https://github.com/brookewhatnall/hermes-quality-router/releases/latest) and open a terminal in the folder containing `plugin.yaml`. For a fresh install only:
+Extract the [release](https://github.com/JediPieHut/hermes-quality-router/releases/latest) and open a terminal in the folder containing `plugin.yaml`. For a fresh install only:
 
 ```sh
 home="${HERMES_HOME:-$HOME/.hermes}"

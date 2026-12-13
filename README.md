@@ -28,7 +28,7 @@ You need Hermes Agent 1.0.2 or later on Linux or macOS, Git, Python 3 and `deleg
 For the default profile, run:
 
 ```sh
-hermes plugins install brookewhatnall/hermes-quality-router --enable
+hermes plugins install JediPieHut/hermes-quality-router --enable
 ```
 
 ```sh
@@ -70,4 +70,4 @@ Sample data. Desktop controls require an existing chat on the default profile.
 
 </details>
 
-[Setup guide](GUIDE.md) · [Desktop controls](GUIDE.md#chat-controls-and-desktop) · [Report a routing issue](https://github.com/brookewhatnall/hermes-quality-router/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT licence](LICENSE)
+[Setup guide](GUIDE.md) · [Desktop controls](GUIDE.md#chat-controls-and-desktop) · [Report a routing issue](https://github.com/JediPieHut/hermes-quality-router/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT licence](LICENSE)

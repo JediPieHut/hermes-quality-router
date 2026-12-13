@@ -1,6 +1,6 @@
 # Reporting a security issue
 
-[Report privately on GitHub](https://github.com/brookewhatnall/hermes-quality-router/security/advisories/new). Include the plugin version, Hermes version, where you saw the problem and a minimal example using invented data. If private reporting is unavailable, open an issue asking for a private contact without including the details.
+[Report privately on GitHub](https://github.com/JediPieHut/hermes-quality-router/security/advisories/new). Include the plugin version, Hermes version, where you saw the problem and a minimal example using invented data. If private reporting is unavailable, open an issue asking for a private contact without including the details.
 
 Do not attach a real profile, database, OAuth response, API key, chat export or uncropped Desktop screenshot. If a secret has already been shared, revoke or rotate it at the provider first.
 

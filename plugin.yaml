@@ -2,7 +2,7 @@ name: quality-router
 label: Quality router
 kind: standalone
 version: 0.2.0
-author: brookewhatnall
+author: JediPieHut
 license: MIT
 config_schema:
   openrouter_key:

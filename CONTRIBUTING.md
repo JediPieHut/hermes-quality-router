@@ -1,6 +1,6 @@
 # Contributing to Quality Router
 
-If Hermes chose the wrong model, [show us a request that reproduces it](https://github.com/brookewhatnall/hermes-quality-router/issues/new/choose). Use made-up data. Include the mode, the model you expected and the one that ran. If a reset was close, mention roughly how long was left. Leave out real chats, account screenshots and logs.
+If Hermes chose the wrong model, [show us a request that reproduces it](https://github.com/JediPieHut/hermes-quality-router/issues/new/choose). Use made-up data. Include the mode, the model you expected and the one that ran. If a reset was close, mention roughly how long was left. Leave out real chats, account screenshots and logs.
 
 ## Good places to start
 
