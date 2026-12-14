@@ -2,8 +2,6 @@
 
 # Hermes Quality Router
 
-<!-- [TODO: demo GIF] docs/demo.gif, 20 to 30 seconds: pick a mode in a new chat, ask for a bug fix, show which model the router picked. -->
-
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) is an open-source AI agent from Nous Research. It runs on your own computer or server and can hand tasks to other AI models as subagents.
 
 In a long agent session, switching models means sending the whole conversation again. Things get lost along the way and it gets expensive. So I keep one main model on the thread and send each task to the model that suits it, as a subagent. I gave that problem to GPT-6.3 Astra and it built this plugin. *Brooke Whatnall ([JediPieHut](https://jedipiehut.com/))*
@@ -43,9 +41,25 @@ Here is one example. It comes from a simulated test, not from real usage. A Prof
 | Spending controls | Enable metered workers for one chat. They stay off by default in others. |
 | [Weekly OpenRouter tests](GUIDE.md#optional-openrouter-workers-in-the-built-in-preset) | Compare models on sample classification and extraction tasks. A replacement must win twice in a row. This paid preset option is off by default. |
 
+## What a routing decision looks like
+
+Here is one real entry from my routing log. The main chat asked for a second opinion, which goes to Opus in the preset. Claude usage was high, so the router gave the task to Sol instead. The log never stores message text. I removed the chat ID and wrote the time out in UTC.
+
+```json
+{
+  "at": "2026-12-12T14:53:50Z",
+  "requested": "review",
+  "chosen": "reason",
+  "model": "gpt-6.2-sol",
+  "reason": "Opus is unavailable because usage is high, so Sol is used."
+}
+```
+
 ## Status
 
 It is brand new. I posted it on 13 December 2026 and so far I am the only one using it. The request to add it to the Hermes plugin catalogue ([#168765](https://github.com/NousResearch/hermes-agent/pull/168765)) is still open.
+
+Between 12 and 14 December, my main chat handed off 269 tasks. The router moved 36 of them to a different model to save allowance. Each time Claude usage was high, so Sol took the task.
 
 Running Fable as the main model and firing off more subagents can work out cheaper than a long session in one model. That is my experience so far, not a measurement. <!-- [TODO: usage number] -->
 
