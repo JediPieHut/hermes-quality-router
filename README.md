@@ -6,6 +6,8 @@ Ask [Hermes Agent](https://github.com/NousResearch/hermes-agent) to fix a bug. A
 
 Quality Router is an open-source plugin. Use the Codex and Claude preset or mix your own subscriptions, APIs and local models.
 
+**Experimental branch.** This checkout contains the revised Auto rules. The install command below uses [the stable version](https://github.com/JediPieHut/hermes-quality-router/tree/main). [Read the case study](evaluation/case-study.md) or [run the offline comparison](evaluation/README.md).
+
 [Install](#install) · [Model setup](#use-your-own-models) · [Desktop preview](#pick-a-mode-for-this-chat)
 
 ## What the router does

@@ -12,7 +12,7 @@ Paraphrase agreement fell from 28 to 22 of 30 pairs. Pairs with both versions ri
 
 No model answers, money or production accuracy were measured.
 
-My recommendation is to keep this as a local experiment. It is not ready to replace the live default.
+I kept the revised rules on a separate branch. If I ask for the same thing twice in different words, I want the same mode both times. On that test the original did better.
 
 [See the results and both regressions](results.md) · [Run the offline checks](README.md) · [Read the labelled requests](final.jsonl)
 
