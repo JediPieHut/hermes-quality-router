@@ -14,6 +14,12 @@ CI checks the saved final report against `evaluation/results/final.sha256` and r
 python3 -BS -m unittest test_score test_archive test_decisions test_policy test_auto
 ```
 
+To replay the six known pairs separately, the two columns below show original and revised tiers in [probe order](probes.json). Compare each adjacent pair.
+
+```sh
+python3 -BS -c 'import json, policy; from evaluation import baseline; rows = json.load(open("evaluation/probes.json")); print(*[(baseline.classify(r["prompt"])[0], policy.classify(r["prompt"])[0]) for r in rows], sep="\n")'
+```
+
 To inspect the individual reports, run the following separately. Each writes JSON to standard output.
 
 ```sh
@@ -49,7 +55,7 @@ The author chose the balance deliberately. To reconstruct the blind review order
 
 Both agents chose the same tier on all 180 requests. There were no tier disagreements to settle. The author flagged five borderline requests and the reviewer flagged two of those five. The files retain both judgements and a note on each flagged case. Agreement between two AI agents using one rubric is not independent human validation. Clear wording and shared assumptions may make these cases easier than real requests.
 
-The custodian held the labelled final file outside the implementation checkout. Commit `ba4d53b` records [both checksums](locks.json) and only the development prompts. This was process separation on the same host, not a security boundary. The [12 diagnostic prompts](probes.json) are separate from both splits.
+The custodian held the labelled final file outside the implementation checkout. Commit `ba4d53b` records [both checksums](locks.json) and only the development prompts. Commit `e62d3e4` freezes [the candidate, scorer and development evidence](freeze.json). Its direct child `3d79f78` adds the final data, predictions and result digest. This was process separation on the same host, not a security boundary. The [12 diagnostic prompts](probes.json) are separate from both splits.
 
 ## Reading the numbers
 
