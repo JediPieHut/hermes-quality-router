@@ -6,6 +6,8 @@
 
 In a long agent session, switching models means sending the whole conversation again. Things get lost along the way and it gets expensive. So I keep one main model on the thread and send each task to the model that suits it, as a subagent. I gave that problem to GPT-6.3 Astra and it built this plugin. *Brooke Whatnall ([JediPieHut](https://jedipiehut.com/))*
 
+Then I tested a revised set of rules on 120 synthetic requests that AI agents wrote and labelled. They matched 61 labels, up from 46. But when the same request was worded two ways, they picked the same mode for only 22 of 30 pairs, down from 28. If I ask for the same thing twice, I want the same mode both times, so I kept the original rules as the default and left the revised ones on a separate branch. [How I tested it](#how-reliable-is-auto)
+
 Quality Router is an open-source plugin for Hermes. Use the Codex and Claude preset or mix your own subscriptions, APIs and local models.
 
 [Install](#install) · [Model names](#the-names-in-this-readme) · [Status](#status) · [Model setup](#use-your-own-models) · [Desktop preview](#pick-a-mode-for-this-chat) · [Auto test results](#how-reliable-is-auto)
