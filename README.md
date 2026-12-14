@@ -6,7 +6,7 @@ Ask [Hermes Agent](https://github.com/NousResearch/hermes-agent) to fix a bug. A
 
 Quality Router is an open-source plugin. Use the Codex and Claude preset or mix your own subscriptions, APIs and local models.
 
-[Install](#install) · [Model setup](#use-your-own-models) · [Desktop preview](#pick-a-mode-for-this-chat)
+[Install](#install) · [Model setup](#use-your-own-models) · [Desktop preview](#pick-a-mode-for-this-chat) · [Auto test results](#how-reliable-is-auto)
 
 ## What the router does
 
@@ -69,5 +69,23 @@ Your main model decides whether to delegate. Switch back with `/quality auto` or
 Sample data. Desktop controls require an existing chat on the default profile.
 
 </details>
+
+## How reliable is Auto?
+
+“Is a ladybird a bug?” gets Professional. Change “bug” to “insect” and Auto picks Everyday. The default rules can mistake a word for a coding task. If you already know which mode you want, pin it with `/quality professional` or `/quality everyday`.
+
+On 120 synthetic English requests set aside for testing, the default rules matched 46 labels. The experimental rules matched 61. But when the same task appeared in two different wordings, the revised rules picked the same mode for just 22 of 30 pairs, down from 28. The revised classifier stays on a separate branch.
+
+The test measured mode selection. It did not measure answer quality, production accuracy or savings.
+
+[Read the case study](https://github.com/JediPieHut/hermes-quality-router/blob/19d9eb49e4bdf88704bb858b4cc889ef30dd016e/evaluation/case-study.md) · [See the errors](https://github.com/JediPieHut/hermes-quality-router/blob/19d9eb49e4bdf88704bb858b4cc889ef30dd016e/evaluation/results.md) · [Reproduce the comparison](https://github.com/JediPieHut/hermes-quality-router/blob/19d9eb49e4bdf88704bb858b4cc889ef30dd016e/evaluation/README.md)
+
+To check the built-in preset’s routing rules without calling any models, run this from the repository root:
+
+```sh
+python3 -BS -m unittest test_routing_contracts
+```
+
+The [48 routing cases and two alias checks](test_routing_contracts.py) run in CI. They cover reset times, missing or stale usage, explicit requests and the subscriptions-only switch.
 
 [Setup guide](GUIDE.md) · [Desktop controls](GUIDE.md#chat-controls-and-desktop) · [Report a routing issue](https://github.com/JediPieHut/hermes-quality-router/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT licence](LICENSE)
