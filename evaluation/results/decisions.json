@@ -1,0 +1,2366 @@
+{
+  "alias_checks": [
+    {
+      "id": "stock-fable-alias",
+      "inputs": {
+        "stock_aliases": true,
+        "text": "Use Fable"
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_tier": "exceptional",
+          "reason": "Auto picked Exceptional. The worker depends on availability.",
+          "tier": "exceptional"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_tier": "exceptional",
+          "reason": "Auto picked Exceptional. The worker depends on availability.",
+          "tier": "exceptional"
+        }
+      }
+    },
+    {
+      "id": "custom-fable-alias-disabled",
+      "inputs": {
+        "stock_aliases": false,
+        "text": "Use Fable"
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_tier": "everyday",
+          "reason": "This looks like a simple everyday request.",
+          "tier": "everyday"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_tier": "everyday",
+          "reason": "This looks like a simple everyday request.",
+          "tier": "everyday"
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "gpt-82-far",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        }
+      }
+    },
+    {
+      "id": "gpt-82-near",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1043199,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-82-at-12h",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1043200,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-82-outside-12h",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1043201,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        }
+      }
+    },
+    {
+      "id": "gpt-82-everyday",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "quick"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "quick"
+        }
+      }
+    },
+    {
+      "id": "gpt-82-exceptional",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this exceptional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this exceptional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "named-sol-at-82",
+      "inputs": {
+        "explicit": true,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "Sol",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "claude-not-healthy-at-65",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 65
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "claude-session-not-healthy-at-65",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000600,
+            "used": 65
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "claude-below-65",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "quick",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 64.99
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "The route suits this everyday work.",
+          "route": "quick"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "The route suits this everyday work.",
+          "route": "quick"
+        }
+      }
+    },
+    {
+      "id": "claude-at-65",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "quick",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 65
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "claude-above-65",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "quick",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 65.01
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-below-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 79.99
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-at-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 80
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        }
+      }
+    },
+    {
+      "id": "gpt-above-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 80.01
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        }
+      }
+    },
+    {
+      "id": "claude-below-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 79.99
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this professional work.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this professional work.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "claude-at-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 80
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "claude-above-80",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 80.01
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is high, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "weekly-below-90",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "finish",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1000600,
+            "used": 89.99
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "finish",
+          "model": "Fable",
+          "reason": "The route suits this exceptional work.",
+          "route": "finish"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "finish",
+          "model": "Fable",
+          "reason": "The route suits this exceptional work.",
+          "route": "finish"
+        }
+      }
+    },
+    {
+      "id": "weekly-at-90",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "finish",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1000600,
+            "used": 90
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Fable is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Fable is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "weekly-above-90",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "finish",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1000600,
+            "used": 90.01
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Fable is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Fable is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "session-inside-15m",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000899,
+            "used": 90
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "session-at-15m",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000900,
+            "used": 90
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "session-outside-15m",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000901,
+            "used": 90
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "session-below-90-outside-15m",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000901,
+            "used": 89.99
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "The route suits this exceptional work.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "session-above-90-outside-15m",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000901,
+            "used": 90.01
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is at 90% or more, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "session-reset-now",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000000,
+            "used": 100
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage data is missing, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage data is missing, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-reset-elapsed",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 999999,
+            "used": 100
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "gpt-reset-in-one-second",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1000001,
+            "used": 100
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "creative",
+          "model": "Sonnet",
+          "reason": "GPT usage is high and Claude has plenty of room, so Claude takes this.",
+          "route": "creative"
+        }
+      }
+    },
+    {
+      "id": "missing-gpt",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {},
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "missing-all",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "review",
+        "subscriptions_only": true,
+        "usage": {}
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage data is missing, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage data is missing, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "missing-claude-session",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 82
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {}
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "The route suits this professional work.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "missing-fable",
+      "inputs": {
+        "explicit": false,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "finish",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {},
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "Fable is unavailable because usage data is missing, so Opus is used.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": "usage data is missing",
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "Fable is unavailable because usage data is missing, so Opus is used.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "named-terra-under-pressure",
+      "inputs": {
+        "explicit": true,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "Terra",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 95
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "visual",
+          "model": "Terra",
+          "reason": "Used because you asked for it.",
+          "route": "visual"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "visual",
+          "model": "Terra",
+          "reason": "Used because you asked for it.",
+          "route": "visual"
+        }
+      }
+    },
+    {
+      "id": "named-haiku-below-100",
+      "inputs": {
+        "explicit": true,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "Haiku",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000001,
+            "used": 99.99
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "Used because you asked for it.",
+          "route": "quick"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "quick",
+          "model": "Haiku",
+          "reason": "Used because you asked for it.",
+          "route": "quick"
+        }
+      }
+    },
+    {
+      "id": "named-haiku-at-100",
+      "inputs": {
+        "explicit": true,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "Haiku",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1000001,
+            "used": 100
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Haiku is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "named-fable-exhausted",
+      "inputs": {
+        "explicit": true,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "Fable",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1000001,
+            "used": 100
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "Fable is unavailable because usage is exhausted, so Opus is used.",
+          "route": "review"
+        },
+        "revised": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "review",
+          "model": "Opus",
+          "reason": "Fable is unavailable because usage is exhausted, so Opus is used.",
+          "route": "review"
+        }
+      }
+    },
+    {
+      "id": "named-opus-weekly-exhausted",
+      "inputs": {
+        "explicit": true,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "Opus",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1000001,
+            "used": 100
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Opus is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "named-astra-exhausted",
+      "inputs": {
+        "explicit": true,
+        "mode": "exceptional",
+        "now": 1000000,
+        "requested": "Astra",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1000001,
+            "used": 100
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Astra is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage is exhausted",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Astra is unavailable because usage is exhausted, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "both-subscriptions-exhausted",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "reason",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 100
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 100
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "no subscription has room left",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Claude and GPT usage are both exhausted, so no subscription has room left.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "no subscription has room left",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Claude and GPT usage are both exhausted, so no subscription has room left.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "named-bulk-subscriptions-only",
+      "inputs": {
+        "explicit": true,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "OpenRouter bulk",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "subscriptions only",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because subscriptions only is on, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "subscriptions only",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because subscriptions only is on, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "named-extract-subscriptions-only",
+      "inputs": {
+        "explicit": true,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "OpenRouter extraction",
+        "subscriptions_only": true,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 25,
+            "used": 5
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "subscriptions only",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because subscriptions only is on, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "subscriptions only",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because subscriptions only is on, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "paid-below-reserve",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "bulk",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 30,
+            "used": 23.99
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "bulk",
+          "model": "OpenRouter bulk",
+          "reason": "The OpenRouter budget has room.",
+          "route": "bulk"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "bulk",
+          "model": "OpenRouter bulk",
+          "reason": "The OpenRouter budget has room.",
+          "route": "bulk"
+        }
+      }
+    },
+    {
+      "id": "paid-at-reserve",
+      "inputs": {
+        "explicit": true,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "bulk",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 30,
+            "used": 24
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "paid-above-reserve",
+      "inputs": {
+        "explicit": false,
+        "mode": "everyday",
+        "now": 1000000,
+        "requested": "bulk",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 30,
+            "used": 24.01
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "paid-below-lower-key-reserve",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "extract",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 10,
+            "used": 8.99
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": null,
+          "expected_route": "extract",
+          "model": "OpenRouter extraction",
+          "reason": "The OpenRouter budget has room.",
+          "route": "extract"
+        },
+        "revised": {
+          "expected_reason_contains": null,
+          "expected_route": "extract",
+          "model": "OpenRouter extraction",
+          "reason": "The OpenRouter budget has room.",
+          "route": "extract"
+        }
+      }
+    },
+    {
+      "id": "paid-at-lower-key-reserve",
+      "inputs": {
+        "explicit": false,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "extract",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {
+            "limit": 10,
+            "used": 9
+          },
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "budget reserve",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because the OpenRouter budget reserve is reached, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    },
+    {
+      "id": "paid-meter-missing",
+      "inputs": {
+        "explicit": true,
+        "mode": "professional",
+        "now": 1000000,
+        "requested": "extract",
+        "subscriptions_only": false,
+        "usage": {
+          "claude": {
+            "reset": 1172800,
+            "used": 20
+          },
+          "fable": {
+            "reset": 1172800,
+            "used": 30
+          },
+          "gpt": {
+            "reset": 1172800,
+            "used": 15
+          },
+          "openrouter": {},
+          "session": {
+            "reset": 1007200,
+            "used": 25
+          }
+        }
+      },
+      "results": {
+        "baseline": {
+          "expected_reason_contains": "usage is unknown",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because OpenRouter usage is unknown, so Sol is used.",
+          "route": "reason"
+        },
+        "revised": {
+          "expected_reason_contains": "usage is unknown",
+          "expected_route": "reason",
+          "model": "Sol",
+          "reason": "Paid routes are off because OpenRouter usage is unknown, so Sol is used.",
+          "route": "reason"
+        }
+      }
+    }
+  ],
+  "mismatches": [],
+  "versions": {
+    "baseline": {
+      "model_counts": {
+        "Fable": 1,
+        "Haiku": 3,
+        "OpenRouter bulk": 1,
+        "OpenRouter extraction": 1,
+        "Opus": 6,
+        "Sol": 30,
+        "Sonnet": 5,
+        "Terra": 1
+      },
+      "route_counts": {
+        "bulk": 1,
+        "creative": 5,
+        "extract": 1,
+        "finish": 1,
+        "quick": 3,
+        "reason": 30,
+        "review": 6,
+        "visual": 1
+      }
+    },
+    "revised": {
+      "model_counts": {
+        "Fable": 1,
+        "Haiku": 3,
+        "OpenRouter bulk": 1,
+        "OpenRouter extraction": 1,
+        "Opus": 6,
+        "Sol": 30,
+        "Sonnet": 5,
+        "Terra": 1
+      },
+      "route_counts": {
+        "bulk": 1,
+        "creative": 5,
+        "extract": 1,
+        "finish": 1,
+        "quick": 3,
+        "reason": 30,
+        "review": 6,
+        "visual": 1
+      }
+    }
+  }
+}

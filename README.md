@@ -55,6 +55,8 @@ Set spending limits with your provider. Custom routes have no built-in cap. The 
 | Professional | Fix a bug, run tests and ask for an independent review. |
 | Exceptional | Give a specialist a short brief for the final draft or concept. |
 
+[How Auto handles 120 unseen requests](evaluation/case-study.md) · [Reproduce the offline comparison](evaluation/README.md)
+
 Try `/quality professional`, then ask:
 
 > Fix the CSV export bug and add a unit test. Get a second opinion on the patch.
