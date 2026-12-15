@@ -71,10 +71,11 @@ What I would change: more testing. Right now that means the routing checks in CI
 
 You need Hermes Agent 1.0.2 or later on Linux or macOS, Git, Python 3 and `delegate_task` enabled. The plugin runs with the [same permissions as Hermes](GUIDE.md#data-and-permissions).
 
-For the default profile, run:
+For the default profile, review the [v0.2.2 source](https://github.com/JediPieHut/hermes-quality-router/tree/v0.2.2) and install that exact commit:
 
 ```sh
-hermes plugins install JediPieHut/hermes-quality-router --enable
+sha=$(git ls-remote --exit-code https://github.com/JediPieHut/hermes-quality-router.git refs/tags/v0.2.2 | cut -f1)
+hermes plugins install JediPieHut/hermes-quality-router --ref "${sha:?Release tag not found}" --enable
 ```
 
 ```sh

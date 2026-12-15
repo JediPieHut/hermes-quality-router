@@ -52,13 +52,13 @@ delegation:
   backend: quality
   backends:
     quality:
-      allow_metered: true
+      allow_metered: false
       routes:
         reason: {provider: openrouter, model: "openai/gpt-4.1-mini", billing: metered}
         review: {provider: openrouter, model: "anthropic/claude-sonnet-5.5", billing: metered}
 ```
 
-Enter `/quality metered` in each chat that needs paid workers. If every worker is metered, Hermes can chat but cannot delegate until you opt in. Use `/quality subscriptions` to switch paid workers off.
+Custom routes have no plugin spending cap. Workers receive delegated context and tool results. Set limits with your provider, then set `allow_metered: true` and enter `/quality metered` in each chat that needs paid workers. If every worker is metered, Hermes can chat but cannot delegate until you opt in. Use `/quality subscriptions` to switch paid workers off.
 
 ### Mix providers or run locally
 
@@ -66,7 +66,7 @@ Try `Use the review role to check this patch.` Each role needs a Hermes provider
 
 - `reason` is the required default. Map any of `visual`, `creative`, `quick`, `review`, `finish`, `lead`, `bulk` and `extract` to other models. Unassigned roles use `reason` when allowed. Custom maps replace the preset, so you don't need nine accounts or a Codex fallback.
 - Optionally set `reasoning_effort` on a role, for example `medium`, if that model supports it.
-- Label each route `local`, `subscription` or `metered`. Only the last needs `allow_metered: true` and chat permission. The router trusts your labels. A mislabelled worker can still incur charges. Treat an uncertain route as metered.
+- Label each route `local`, `subscription` or `metered`. Only the last needs `allow_metered: true` and chat permission. OpenRouter requires `metered`. For other providers, the router trusts your labels. A mislabelled worker can still incur charges. Treat an uncertain route as metered.
 - For a local server or private gateway, define a named provider under `providers` as in [mixed.yaml](examples/mixed.yaml). Point `base_url` at the trusted endpoint. For authentication, use Hermes's `key_env` setting on that provider. Put neither a key nor a URL in a role. `127.0.0.1` means the machine running Hermes, which may be different from your Desktop client.
 - To combine a subscription with an API, replace `reason` in the OpenRouter example with `{provider: openai-codex, model: gpt-6.2-sol, billing: subscription}`. Use the actual model ID from your account. Your subscription can handle the default work while paid reviews remain optional.
 
@@ -147,7 +147,9 @@ To allow metered routing in this profile, first confirm `hermes config path` poi
 
 New chats still start on subscriptions only. Enter `/quality metered` in the chat that needs it. Use `/quality subscriptions` to switch back. Remove the marker to disable metered access across the profile. Previously opted-in chats can resume metered use if you restore the marker.
 
-The router compares reported monthly key usage with a US$25 allowance or less if the key has less room. It keeps a $1 dispatch reserve. The `llm_execution` middleware also checks current key usage, limits request size and output (4,096 tokens), and reserves estimated cost for concurrent requests. Delayed reporting and other callers can affect actual spend. **This is not an account-wide cap.**
+The router compares reported monthly key usage with a US$25 allowance or less if the key has less room. It keeps a $1 dispatch reserve. The `llm_execution` middleware also checks current key usage, limits request size and output (4,096 tokens), and reserves the estimated cost of each request.
+
+The router keeps each estimate for 15 minutes after the request ends to allow for billing delays. During that time, a charge may count twice. A crash can leave a reservation in place. Longer delays and other callers can push actual spending above the allowance. **Set a hard limit with your provider.**
 
 The backend marks its metered worker requests. The middleware removes that marker before inference and leaves unrelated requests alone, even when they use the same model.
 

@@ -14,9 +14,10 @@ const mocks = {
     export const host = { state: {} }
     export const useValue = a => a.get()`,
   react: `
-    export const useState = i => [typeof i === 'function' ? i() : i, () => {}]
+    export const mockReact = { capture: null }
+    export const useState = i => [mockReact.capture && i === false ? true : typeof i === 'function' ? i() : i, () => {}]
     export const useRef = i => ({ current: i })
-    export const useEffect = () => {}
+    export const useEffect = f => { mockReact.capture?.push(f) }
     export const useCallback = f => f
     export const useMemo = f => f()
     export const useId = () => 'id'
@@ -35,6 +36,9 @@ registerHooks({
       : next(url, ctx)
   }
 })
+
+const { host } = await import('@hermes/plugin-sdk')
+const { mockReact } = await import('react')
 
 const file = resolve(import.meta.dirname, 'desktop/plugin.js')
 const src = readFileSync(file, 'utf8')
@@ -197,13 +201,13 @@ test('network failure keeps last good data and reports an error; recovery clears
   assert.equal(c.get().error, null)
 })
 
-test('setMode POSTs {sid,selected,subscriptions_only} and adopts the server answer', async () => {
+test('setMode sends only the changed selection and adopts the server answer', async () => {
   const { c, calls } = rig({ rest: async (p, o) => o?.method === 'POST' ? status({ selected: 'everyday', effective: 'everyday', subscriptions_only: true }) : status() })
   await c.load()
   await c.setMode({ selected: 'everyday' })
   const [path, opts] = calls[1]
   assert.equal(path, '/mode'); assert.equal(opts.method, 'POST')
-  assert.deepEqual(opts.body, { sid: 's1', selected: 'everyday', subscriptions_only: false })
+  assert.deepEqual(opts.body, { sid: 's1', selected: 'everyday' })
   assert.equal(c.get().data.selected, 'everyday')
   assert.equal(c.get().saving, false)
 })
@@ -212,7 +216,44 @@ test('toggle subscriptions keeps the selected mode', async () => {
   const { c, calls } = rig({ rest: async () => status({ selected: 'exceptional', effective: 'exceptional' }) })
   await c.load()
   await c.setMode({ subscriptions_only: true })
-  assert.deepEqual(calls[1][1].body, { sid: 's1', selected: 'exceptional', subscriptions_only: true })
+  assert.deepEqual(calls[1][1].body, { sid: 's1', subscriptions_only: true })
+})
+
+test('unchanged controls do not write', async () => {
+  const { c, calls } = rig({ rest: async () => status() })
+  await c.load()
+  await c.setMode({ selected: 'auto', subscriptions_only: false })
+  assert.equal(calls.length, 1)
+})
+
+test('one save per controller can be in flight', async () => {
+  const d = deferred()
+  const { c, calls } = rig({ rest: async (p, o) => o?.method === 'POST' ? d.p : status() })
+  await c.load()
+  const save = c.setMode({ selected: 'everyday' })
+  const duplicate = c.setMode({ selected: 'exceptional' })
+  d.res(status({ selected: 'everyday' }))
+  await Promise.all([save, duplicate])
+  assert.equal(calls.filter(([, o]) => o?.method === 'POST').length, 1)
+})
+
+test('late refresh cannot replace a newer read or write response', async () => {
+  const first = deferred(), second = deferred(), stale = deferred()
+  const reads = [first, second, stale]
+  const { c } = rig({ rest: async (p, o) => o?.method === 'POST' ? status({ selected: 'professional' }) : reads.shift().p })
+  const old = c.load()
+  const newer = c.load()
+  second.res(status({ selected: 'everyday' }))
+  await newer
+  first.res(status())
+  await old
+  assert.equal(c.get().data.selected, 'everyday')
+  const pending = c.load()
+  await c.setMode({ selected: 'professional' })
+  stale.res(status({ selected: 'everyday' }))
+  await pending
+  assert.equal(c.get().data.selected, 'professional')
+  assert.equal(c.get().loading, false)
 })
 
 test('setMode failure keeps the old value and shows an error', async () => {
@@ -308,7 +349,7 @@ test('Custom metered switch describes local access and updates the chat preferen
   assert.match(text(toggle), /subscription and local routes can still run/i)
   assert.match(text(tree), /the router doesn’t cap spending on custom metered routes/i)
   await toggle.props.onClick()
-  assert.deepEqual(calls[1][1].body, { sid: 's1', selected: 'auto', subscriptions_only: true })
+  assert.deepEqual(calls[1][1].body, { sid: 's1', subscriptions_only: true })
   const updated = M.PopoverBody({ state: c.get(), now: NOW })
   assert.equal(find(updated, n => n.props.role === 'switch')[0].props['aria-checked'], true)
 })
@@ -346,4 +387,32 @@ test('register(): one composer.actions chip, no nav, no extra areas', () => {
   assert.equal(got.length, 1)
   assert.equal(got[0].area, 'composer.actions')
   assert.equal(typeof got[0].render, 'function')
+})
+
+const renderChip = (atoms, rest) => {
+  Object.assign(host.state, Object.fromEntries(Object.keys(atoms).map(key => [key, { get: () => atoms[key] }])))
+  const got = []
+  M.default.register({ registerMany: a => got.push(...a), rest })
+  const slot = got.find(x => x.area === 'composer.actions').render()
+  return { chip: slot.type(slot.props), beforeSend: got.find(x => x.area === 'composer.middleware')?.data.handler }
+}
+const captureChip = (chip) => {
+  const effects = []
+  mockReact.capture = effects
+  try { return { tree: chip.type(chip.props), effects } }
+  finally { mockReact.capture = null }
+}
+
+test('a stale mounted stored chip cannot call REST on another gateway with the same sid', () => {
+  const atoms = { focusedStoredSessionId: 's1', focusedSessionId: 'r1', busy: false,
+    focusedSessionOwner: { connectionId: 'a', profile: 'default' }, connectionId: 'a', profile: 'default' }
+  const calls = []
+  const { chip } = renderChip(atoms, (...args) => { calls.push(args); return status() })
+  const { effects } = captureChip(chip)
+  const startPolling = effects.find(f => f.toString().includes('setInterval'))
+  atoms.connectionId = 'b'
+  atoms.focusedSessionOwner = { connectionId: 'b', profile: 'default' }
+  const stop = startPolling()
+  try { assert.deepEqual(calls, []) }
+  finally { stop() }
 })

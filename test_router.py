@@ -27,6 +27,9 @@ def turn_dict(**kw):
 
 
 class FakeStore:
+    def revoke_paid_turn(self, sid):
+        pass
+
     @staticmethod
     def custom_id(sid):
         return "\x00custom:" + sid if sid else ""
@@ -36,7 +39,7 @@ class FakeStore:
         self.calls, self.records, self.reserved = [], [], []
         self.reserve_ok = True
 
-    def turn(self, sid, text, *, custom=False):
+    def turn(self, sid, text, *, custom=False, turn_id=""):
         self.calls.append(("turn", sid, text))
         return dict(self.state)
 
@@ -44,8 +47,14 @@ class FakeStore:
         self.calls.append(("current", sid))
         return dict(self.state)
 
+    def active(self, sid, *, turn_id=None):
+        return self.current(sid)
+
     def set_mode(self, sid, selected, subscriptions_only):
         self.calls.append(("set_mode", sid, selected, subscriptions_only))
+        selected = self.state["selected"] if selected is None else selected
+        if subscriptions_only is None:
+            subscriptions_only = self.state.get("pinned_subs", self.state["subscriptions_only"])
         self.state = turn_dict(selected=selected, subscriptions_only=subscriptions_only,
                                effective=selected if selected != "auto" else "everyday")
         return dict(self.state)
@@ -278,7 +287,7 @@ class SessionBindingTests(Base):
         self.assertEqual(self.store.reserved, [])
 
     def test_active_snapshot_preferred_over_current(self):
-        self.store.active = lambda sid: (self.store.calls.append(("active", sid)),
+        self.store.active = lambda sid, **_: (self.store.calls.append(("active", sid)),
                                          turn_dict(subscriptions_only=True))[1]
         self.policy.result = ("bulk", "x")
         self.assertEqual(self.route({"option": "bulk"}, sid="Z")["model"], "gpt-6.2-sol")
@@ -286,7 +295,7 @@ class SessionBindingTests(Base):
         self.assertNotIn("current", [c[0] for c in self.store.calls])
 
     def test_active_failure_fails_closed(self):
-        def boom(sid):
+        def boom(sid, **_):
             raise OSError
         self.store.active = boom
         self.policy.result = ("bulk", "x")
@@ -306,6 +315,44 @@ class MiddlewareRegistrationTests(Base):
 
 
 class HookTests(Base):
+    def test_paid_grant_does_not_authorize_another_dispatched_turn(self):
+        import importlib
+
+        del self.mod.store
+        del sys.modules[f"{PKG}.store"]
+        store = importlib.import_module(f"{PKG}.store")
+        store.set_mode("s1", "professional", False)
+        self.hook(user_message="Use DeepSeek", turn_id="approved-turn")
+        wrap = self.ctx.middleware["tool_execution"]
+        for turn_id, expected in (("approved-turn", "bulk"), ("other-turn", "reason")):
+            route = wrap("delegate_task", {}, lambda _: self.route({"option": "bulk"}, sid="s1"),
+                         session_id="s1", turn_id=turn_id)
+            self.assertEqual(route["label"], expected)
+        self.assertEqual(self.route({"option": "bulk"}, sid="s1")["label"], "reason")
+
+    def test_non_text_and_failed_turns_cannot_reuse_paid_state(self):
+        import importlib
+
+        del self.mod.store
+        del sys.modules[f"{PKG}.store"]
+        store = importlib.import_module(f"{PKG}.store")
+        store.set_mode("s1", "professional", False)
+        with patch.object(self.policy, "classify", return_value=("professional", "test"), create=True):
+            for next_turn in (None, "", [{"type": "image"}], "failed text", "failed config"):
+                with self.subTest(next_turn=next_turn):
+                    self.hook(user_message="Use DeepSeek")
+                    self.assertEqual(self.route({"option": "bulk"}, sid="s1")["label"], "bulk")
+                    if next_turn == "failed text":
+                        with patch.object(store, "turn", side_effect=OSError):
+                            self.hook(user_message=next_turn)
+                    elif next_turn == "failed config":
+                        with patch.object(self.mod.custom, "load_config", side_effect=ValueError):
+                            self.hook(user_message=next_turn)
+                    else:
+                        self.hook(user_message=next_turn)
+                    self.assertEqual(self.route({"option": "bulk"}, sid="s1")["label"], "reason")
+                    self.assertFalse(store.current("s1")["pinned_subs"])
+
     def hook(self, **kw):
         args = {"session_id": "s1", "user_message": "fix the parser", "platform": "cli",
                 "parent_session_id": ""}
@@ -334,10 +381,10 @@ class HookTests(Base):
         for kw in ({"parent_session_id": "p"}, {"platform": "cron"}, {"session_id": ""},
                    {"user_message": ""}, {"user_message": None}):
             self.assertIsNone(self.hook(**kw), kw)
-        self.assertEqual(self.store.calls, [])
+        self.assertEqual(self.store.calls, [("turn", "s1", ""), ("turn", "s1", None)])
 
     def test_store_error_is_silent(self):
-        def boom(sid, text):
+        def boom(sid, text, **_):
             raise OSError
         self.store.turn = boom
         self.assertIsNone(self.hook())
@@ -347,6 +394,10 @@ class HookTests(Base):
 
 
 class CommandTests(Base):
+    def test_store_errors_do_not_expose_details(self):
+        with patch.object(self.store, "current", side_effect=OSError("sensitive local path")):
+            self.assertNotIn("sensitive local path", self.cmd())
+
     def test_metered_command_cannot_opt_profile_in(self):
         with patch("hermes_constants.get_hermes_home", return_value=ROOT):
             self.assertIn("disabled", self.cmd("metered").lower())
@@ -363,19 +414,21 @@ class CommandTests(Base):
     def test_set_modes(self):
         for mode in ("auto", "everyday", "professional", "exceptional"):
             self.cmd(mode.upper())
-            self.assertEqual(self.store.calls[-1], ("set_mode", "s9", mode, False))
+            self.assertEqual(self.store.calls[-1], ("set_mode", "s9", mode, None))
 
     def test_subscriptions_and_metered_keep_selection(self):
         self.store.state = turn_dict(selected="professional")
         self.cmd("subscriptions")
-        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", "professional", True))
+        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", None, True))
         self.cmd("metered")
-        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", "professional", False))
+        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", None, False))
+        self.assertEqual(self.store.state["selected"], "professional")
 
     def test_mode_keeps_subscription_flag(self):
         self.store.state = turn_dict(subscriptions_only=True)
         self.cmd("exceptional")
-        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", "exceptional", True))
+        self.assertEqual(self.store.calls[-1], ("set_mode", "s9", "exceptional", None))
+        self.assertTrue(self.store.state["subscriptions_only"])
 
     def test_status_and_usage(self):
         self.assertIn("auto", self.cmd(""))

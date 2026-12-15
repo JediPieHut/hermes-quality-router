@@ -7,7 +7,8 @@ delegation:
   backend: quality
   backends:
     quality:
-      allow_metered: true
+      # Paid workers receive task context. Set provider limits before opting in.
+      allow_metered: false
       routes:
         reason: {provider: workstation, model: "qwen3:8b", billing: local}
         quick: {provider: deepseek, model: deepseek-chat, billing: metered}

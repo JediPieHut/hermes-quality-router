@@ -1,12 +1,14 @@
 """Tests for the per-inference OpenRouter guard. No network: meters._openrouter is faked."""
 
 import importlib.util
-import json
+import os
 import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
@@ -51,6 +53,10 @@ class BudgetTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.budget._dir = lambda: self.dir
+        evolution = sys.modules[f"{PKG}.evolution"]
+        p = patch.object(evolution, "directory", return_value=self.dir)
+        p.start()
+        self.addCleanup(p.stop)
         self.sent = []
 
     def call(self, request=None, provider="openrouter", model=FLASH):
@@ -63,7 +69,7 @@ class BudgetTests(unittest.TestCase):
         return self.budget.guard(request=request, next_call=nxt, provider=provider, model=model)
 
     def reservations(self):
-        return [p for p in self.dir.rglob("*") if p.is_file() and p.suffix == ".res"]
+        return [p for p in self.dir.rglob("*") if p.is_file() and p.suffix in (".res", ".unsettled")]
 
     def test_unrelated_calls_to_the_same_model_are_untouched(self):
         for enabled in (True, False):
@@ -83,13 +89,20 @@ class BudgetTests(unittest.TestCase):
     def test_pass_through_and_no_retry(self):
         self.assertEqual(self.call(), "RESPONSE")
         self.assertEqual(len(self.sent), 1)  # next_call used once only
-        self.assertEqual(self.reservations(), [])
+        self.assertEqual(len(self.reservations()), 1)
 
     def test_missing_opt_in_blocks_priced_model_before_meter(self):
         self.marker.unlink()
         self.assertIsNone(self.call())
         self.assertEqual(self.meters.calls, 0)
         self.assertEqual(self.sent, [])
+
+    def test_veto_before_dispatch_does_not_keep_an_unsettled_hold(self):
+        b = self.budget
+        with patch.object(b, "metered_enabled", side_effect=[True, False]):
+            self.assertIsNone(self.call())
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.reservations(), [])
 
     def test_other_flows_untouched(self):
         for provider, model in (("openai-codex", "gpt-6.2-sol"), ("openrouter", "other/model")):
@@ -122,6 +135,29 @@ class BudgetTests(unittest.TestCase):
             self.assertIsNone(self.call(model=NEON), reading)
         self.assertEqual(self.sent, [])
 
+    def test_nonfinite_usage_or_limit_declines(self):
+        for field in ("used", "limit"):
+            for bad in (float("nan"), float("inf"), -float("inf")):
+                with self.subTest(field=field, bad=bad):
+                    self.meters.reading = dict({"used": 1, "limit": 25}, **{field: bad})
+                    self.assertIsNone(self.call())
+        self.assertEqual(self.sent, [])
+
+    def test_invalid_reservation_cannot_create_headroom(self):
+        b = self.budget
+        for cost in (-3, float("nan"), float("inf"), True):
+            with self.subTest(cost=cost):
+                self.assertIsNone(b.reserve(cost))
+        (self.dir / "bad.res").write_text("-3")
+        self.assertIsNone(b.reserve(1, used=25))
+
+    def test_tagged_worker_with_disappeared_stock_price_declines(self):
+        # An unusable routes report suppresses price discovery for the already-tagged worker.
+        (self.dir / "routes.json").write_text("{}")
+        req = {"model": FLASH, "messages": [], "_quality_router_worker": FLASH}
+        self.assertIsNone(self.budget.guard(req, lambda body: body, provider="openrouter", model=FLASH))
+        self.assertEqual(self.meters.calls, 0)
+
     def test_limit_never_above_25(self):
         self.meters.reading = {"used": 24.99, "limit": 1000}
         self.assertIsNone(self.call(model=NEON))
@@ -147,7 +183,7 @@ class BudgetTests(unittest.TestCase):
         self.assertIsNotNone(hold)
         self.assertIsNone(self.call(model=NEON))
         self.budget.release(hold)
-        self.assertEqual(self.call(model=NEON), "RESPONSE")
+        self.assertIsNone(self.call(model=NEON))
 
     def test_concurrent_calls_cannot_overspend(self):
         self.meters.reading = {"used": 0.0, "limit": 25}
@@ -160,24 +196,66 @@ class BudgetTests(unittest.TestCase):
         [t.start() for t in ts]; [t.join() for t in ts]
         self.assertEqual(len(holds), 6)  # 6 * 4 = 24 <= 25
 
-    def test_downstream_error_propagates_and_releases(self):
+    def test_concurrent_guard_admits_only_one_worker_under_stale_usage(self):
+        self.meters.reading = {"used": 24.9, "limit": 25}
+        start = threading.Barrier(2, timeout=5)
+
+        def run():
+            start.wait()
+            return self.call(model=NEON)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(run) for _ in range(2)]
+            self.assertCountEqual([job.result(timeout=5) for job in jobs], ["RESPONSE", None])
+        self.assertIsNone(self.call(model=NEON))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_downstream_error_propagates_and_keeps_hold(self):
         def boom(req):
             raise ValueError("provider")
         with self.assertRaises(ValueError):
             self.budget.guard(request={"model": FLASH, "messages": [], "_quality_router_worker": FLASH}, next_call=boom,
                               provider="openrouter", model=FLASH)
-        self.assertEqual(self.reservations(), [])
+        self.assertEqual(len(self.reservations()), 1)
 
-    def test_stale_reservations_expire_and_nothing_stored_but_cost(self):
-        h = self.budget.reserve(24.9)
-        self.assertIsNone(self.budget.reserve(1.0))
-        import os
-        old = 1
-        os.utime(h, (old, old))
-        fresh = self.budget.reserve(1.0)
-        self.assertIsNotNone(fresh)
-        self.assertFalse(Path(h).exists())
-        self.assertRegex(Path(fresh).read_text().strip(), r"^[0-9.]+$")
+    def test_stale_usage_cannot_readmit_just_finished_spend(self):
+        self.meters.reading = {"used": 24.9, "limit": 25}
+        self.assertEqual(self.call(model=NEON), "RESPONSE")
+        self.assertIsNone(self.call(model=NEON))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_lag_window_starts_at_completion_not_admission(self):
+        b = self.budget
+        clock = SimpleNamespace(now=100_000.0)
+        with patch.object(b, "time", SimpleNamespace(time=lambda: clock.now)):
+            h = b.reserve(24.9)
+            clock.now += b.TTL + 1
+            os.utime(h, (1, 1))
+            self.assertIsNone(b.reserve(1.0), "active hold must not expire mid-execution")
+            b.release(h)
+            clock.now += b.TTL - 1
+            self.assertIsNone(b.reserve(1.0))
+            clock.now += 2
+            self.assertIsNotNone(b.reserve(1.0))
+            self.assertEqual(len(self.reservations()), 1)
+
+    def test_read_started_within_lag_window_cannot_expire_hold(self):
+        b = self.budget
+        clock = SimpleNamespace(now=100_000.0)
+        self.meters.reading = {"used": 24.9, "limit": 25}
+        with patch.object(b, "time", SimpleNamespace(time=lambda: clock.now)):
+            self.assertEqual(self.call(model=NEON), "RESPONSE")
+            clock.now += b.TTL - 1
+
+            def slow_read():
+                clock.now += 2
+                return self.meters.reading
+
+            with patch.object(self.meters, "_openrouter", side_effect=slow_read):
+                self.assertIsNone(self.call(model=NEON))
+            self.meters.reading = {"used": 24.97, "limit": 25}
+            self.assertIsNone(self.call(model=NEON))
+            self.assertEqual(self.reservations(), [])
 
     def test_reserve_fails_closed_on_bad_dir(self):
         self.budget._dir = lambda: (_ for _ in ()).throw(OSError("nope"))

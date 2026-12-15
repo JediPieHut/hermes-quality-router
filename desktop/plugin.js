@@ -131,7 +131,7 @@ export function popoverPosition(rect, vp) {
 export function createController({ rest, getSid, getOwner }) {
   let s = { data: null, error: null, saving: false, loading: false, disabled: null }
   let dataKey = null
-  let writes = 0
+  let revision = 0
   const subs = new Set()
   const set = p => { s = { ...s, ...p }; subs.forEach(f => f(s)) }
 
@@ -145,17 +145,19 @@ export function createController({ rest, getSid, getOwner }) {
   return {
     get: () => s,
     subscribe(f) { subs.add(f); return () => subs.delete(f) },
-    reset() { writes++; dataKey = null; set({ data: null, error: null, saving: false, loading: false }) },
+    reset() { revision++; dataKey = null; set({ data: null, error: null, saving: false, loading: false }) },
 
     async load() {
       const sc = scope()
       if (sc.off) return set({ disabled: sc.off, loading: false })
-      const startedAt = writes
+      if (s.saving) return
+      const startedAt = ++revision
       set({ disabled: null, loading: true })
       let data = null, failed = false
       try { data = validateStatus(await rest(`/status?sid=${encodeURIComponent(sc.sid)}`), sc.sid); failed = !data } catch { failed = true }
       const now = scope()
-      if (now.key !== sc.key || writes !== startedAt) return set({ loading: false })
+      if (revision !== startedAt) return
+      if (now.key !== sc.key) return set({ loading: false })
       if (failed) return set({ loading: false, error: s.data && dataKey === sc.key ? "Couldn't refresh routing status. Showing the last update." : "Couldn't load routing status. Select Refresh to try again." })
       dataKey = sc.key
       set({ data, error: null, loading: false })
@@ -164,18 +166,21 @@ export function createController({ rest, getSid, getOwner }) {
     async setMode(patch) {
       const sc = scope()
       if (sc.off) return set({ disabled: sc.off })
-      if (!s.data || dataKey !== sc.key) return
-      if (!s.data.metered_enabled && patch.subscriptions_only === false && patch.selected == null) return
-      const mine = ++writes
-      const body = {
-        sid: sc.sid,
-        selected: patch.selected ?? s.data.selected,
-        subscriptions_only: patch.subscriptions_only ?? s.data.subscriptions_only
+      if (!s.data || dataKey !== sc.key || s.saving) return
+      const body = { sid: sc.sid }
+      if (MODE_KEYS.includes(patch.selected) && patch.selected !== s.data.selected) body.selected = patch.selected
+      if (s.data.metered_enabled && typeof patch.subscriptions_only === 'boolean' && patch.subscriptions_only !== s.data.subscriptions_only) {
+        body.subscriptions_only = patch.subscriptions_only
       }
-      set({ saving: true, error: null })
+      if (Object.keys(body).length === 1) return
+      const mine = ++revision
+      set({ saving: true, loading: false, error: null })
+      if (revision !== mine) return
+      if (scope().key !== sc.key) return set({ saving: false })
       let data = null
       try { data = validateStatus(await rest('/mode', { method: 'POST', body }), sc.sid) } catch { data = null }
-      if (scope().key !== sc.key || writes !== mine) return set({ saving: false })
+      if (revision !== mine) return
+      if (scope().key !== sc.key) return set({ saving: false })
       if (!data) return set({ saving: false, error: 'Mode not changed. Try again.' })
       set({ data, saving: false, error: null })
     }
@@ -330,18 +335,27 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
 }
 
 const nowS = () => Math.floor(Date.now() / 1000)
+const scopeKey = owner => JSON.stringify([owner?.connectionId, owner?.profile])
+const liveOwner = () => {
+  const owner = host.state.focusedSessionOwner.get(), active = host.state.connectionId.get()
+  return owner?.profile === PROFILE && host.state.profile.get() === PROFILE &&
+    (!active || active === owner.connectionId) ? owner : null
+}
 
-function Chip({ ctx, sid }) {
+function Chip({ ctx, sid, source }) {
   const ref = useRef(null)
   if (!ref.current) {
+    const getOwner = () => {
+      const owner = liveOwner()
+      return owner && scopeKey(owner) === source ? owner : null
+    }
+    const getSid = () => host.state.focusedStoredSessionId.get() === sid ? sid : null
     ref.current = createController({
       rest: (p, o) => {
-        const owner = host.state.focusedSessionOwner.get(), active = host.state.connectionId.get()
-        if (host.state.focusedStoredSessionId.get() !== sid || !owner || owner.profile !== PROFILE || host.state.profile.get() !== PROFILE || (active && active !== owner.connectionId)) throw Error('Chat changed')
+        if (!getSid() || !getOwner()) throw Error('Chat changed')
         return ctx.rest(p, o)
       },
-      getSid: () => host.state.focusedStoredSessionId.get(),
-      getOwner: () => host.state.focusedSessionOwner.get()
+      getSid, getOwner
     })
   }
   const ctl = ref.current
@@ -414,7 +428,7 @@ function Chip({ ctx, sid }) {
   const body = PopoverBody({
     state, now,
     onPick: k => ctl.setMode({ selected: k }),
-    onToggle: () => ctl.setMode({ subscriptions_only: !state.data?.subscriptions_only }),
+    onToggle: () => ctl.setMode({ subscriptions_only: !ctl.get().data?.subscriptions_only }),
     onRefresh: () => { setNow(nowS()); ctl.load() }
   })
 
@@ -437,7 +451,7 @@ function ScopedChip({ ctx }) {
   const active = useValue(host.state.connectionId)
   const profile = useValue(host.state.profile)
   if (!owner || owner.profile !== PROFILE || profile !== PROFILE || (active && owner.connectionId !== active)) return null
-  return jsx(Chip, { ctx, sid }, JSON.stringify([sid ?? null, owner?.connectionId ?? null, owner?.profile ?? null]))
+  return jsx(Chip, { ctx, sid, source: scopeKey(owner) }, JSON.stringify([sid ?? null, scopeKey(owner)]))
 }
 
 export default {

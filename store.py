@@ -15,7 +15,9 @@ import re
 import sqlite3
 import sys
 import time
+from collections import OrderedDict
 from pathlib import Path
+from threading import Lock
 from types import MappingProxyType
 
 from hermes_constants import get_hermes_home
@@ -25,6 +27,12 @@ TIERS = MODES[1:]
 HOLD_SECONDS = 15 * 60
 LIMIT_USD = 25
 KEEP_EVENTS = 200
+
+# SQLite remembers routing history, not permission to spend after a restart. A paid
+# snapshot also needs a matching successful turn from this process and profile.
+_paid_turns = OrderedDict()
+_paid_lock = Lock()
+_MAX_PAID_TURNS = 1024
 
 _SCHEMA = """
 create table if not exists chats (sid text primary key, selected text not null, subs integer not null, updated real not null,
@@ -122,23 +130,28 @@ def _view(selected, pinned_subs, effective, reason, subs=None, explicit=""):
             "explicit": explicit, "selected": selected, "pinned_subs": bool(pinned_subs)}
 
 
-def _row(sid):
+def _row(sid, db=None):
     """(selected, pinned_subs, last) where last is the persisted last turn, or None."""
     if not sid:
         return "auto", True, None
-    db = _connect()
-    try:
-        r = db.execute("select selected, subs, last_effective, last_subs, last_explicit, last_reason"
-                       " from chats where sid=?", (sid,)).fetchone()
-    finally:
-        db.close()
+    if db is None:
+        db = _connect()
+        try:
+            return _row(sid, db)
+        finally:
+            db.close()
+    r = db.execute("select selected, subs, last_effective, last_subs, last_explicit, last_reason"
+                   " from chats where sid=?", (sid,)).fetchone()
     if not r:
         return "auto", True, None
     return r[0], bool(r[1]), (r[2:] if r[2] else None)
 
 
 def current(sid) -> dict:
-    selected, pinned, last = _row(sid)
+    return _current_view(*_row(sid))
+
+
+def _current_view(selected, pinned, last):
     if last:
         return _view(selected, pinned, last[0], last[3], bool(last[1]), last[2] or "")
     if selected == "auto":
@@ -146,19 +159,78 @@ def current(sid) -> dict:
     return _view(selected, pinned, selected, _TIER_REASON[selected])
 
 
-def set_mode(sid, selected, subscriptions_only) -> dict:
-    if not isinstance(sid, str) or not sid or selected not in MODES:
+def set_mode(sid, selected=None, subs=None, *, subscriptions_only=None) -> dict:
+    """Set preferences; None leaves the corresponding preference unchanged."""
+    if not isinstance(sid, str) or not sid or (selected is not None and selected not in MODES):
         raise ValueError("invalid mode change")
-    _run(lambda db: db.execute(
-        "insert into chats (sid, selected, subs, updated) values (?,?,?,?) on conflict(sid) do update set"
-        " selected=excluded.selected, subs=excluded.subs, updated=excluded.updated,"
-        " last_effective=null, last_subs=null, last_explicit=null, last_reason=null",
-        (sid, selected, 1 if subscriptions_only else 0, time.time())))
-    return current(sid)
+    if subscriptions_only is not None:
+        if subs is not None:
+            raise TypeError("specify only one of subs and subscriptions_only")
+        subs = subscriptions_only
+    subs = None if subs is None else int(bool(subs))
+    if selected is None and subs is None:
+        return current(sid)
+    def go(db):
+        saved = db.execute(
+            "insert into chats (sid, selected, subs, updated) values (?,?,?,?) on conflict(sid) do update set"
+            " selected=coalesce(?, chats.selected), subs=coalesce(?, chats.subs), updated=excluded.updated,"
+            " last_effective=null, last_subs=null, last_explicit=null, last_reason=null returning selected, subs",
+            (sid, selected or "auto", 1 if subs is None else subs, time.time(), selected, subs)).fetchone()
+        if subs == 1:
+            db.execute("update active set subs=1 where sid=?", (sid,))
+        return _current_view(*saved, None)
+    return _run(go)
 
 
-def turn(sid, text, *, custom=False) -> dict:
-    selected, pinned, _ = _row(sid)
+def revoke_paid_turn(sid):
+    with _paid_lock:
+        _paid_turns.pop((get_hermes_home(), sid), None)
+
+
+def turn(sid, text, *, custom=False, turn_id="") -> dict:
+    has_text = isinstance(text, str) and bool(text.strip())
+    if not sid:
+        return _classify_turn(sid, text, "auto", True, custom=custom) if has_text else current(sid)
+    key, pending = (get_hermes_home(), sid), object()
+    with _paid_lock:
+        _paid_turns[key] = pending
+        _paid_turns.move_to_end(key)
+        if len(_paid_turns) > _MAX_PAID_TURNS:
+            _paid_turns.popitem(last=False)
+
+    def go(db):
+        selected, pinned, _ = _row(sid, db)
+        now = time.time()
+        if has_text:
+            state = _classify_turn(sid, text, selected, pinned, custom=custom)
+            db.execute(
+                "insert into chats (sid, selected, subs, updated, last_effective, last_subs, last_explicit, last_reason)"
+                " values (?,?,?,?,?,?,?,?) on conflict(sid) do update set last_effective=excluded.last_effective,"
+                " last_subs=excluded.last_subs, last_explicit=excluded.last_explicit, last_reason=excluded.last_reason",
+                (sid, selected, int(pinned), now, state["effective"], int(state["subscriptions_only"]),
+                 state["explicit"], state["reason"][:300]))
+        else:
+            state = {**_current_view(selected, pinned, None), "subscriptions_only": True}
+        db.execute("insert or replace into active values (?,?,?,?,?)",
+                   (sid, state["effective"], int(state["subscriptions_only"]), state["explicit"], now))
+        return state, now
+
+    granted_at = None
+    try:
+        state, at = _run(go)
+        if not state["subscriptions_only"]:
+            granted_at = at
+        return state
+    finally:
+        with _paid_lock:
+            if _paid_turns.get(key) is pending:
+                if granted_at is None:
+                    _paid_turns.pop(key)
+                else:
+                    _paid_turns[key] = (granted_at, turn_id)
+
+
+def _classify_turn(sid, text, selected, pinned, *, custom):
     raw = _CONDUIT.sub("", text or "", count=1)
     clean = _QUOTED.sub(" ", raw)
     route = next((r for r, rx in (_ROLE_RX if custom else _ROUTE_RX) if rx.search(clean)), "")
@@ -190,29 +262,24 @@ def turn(sid, text, *, custom=False) -> dict:
         reason = reason.rstrip()
         reason += ("" if reason[-1:] in ".!?" else ".") + " This turn: " + ", ".join(notes) + "."
     subs = pinned or one_subs or not sid
-    if sid:
-        def go(db):
-            now = time.time()
-            db.execute(
-                "insert into chats (sid, selected, subs, updated, last_effective, last_subs, last_explicit, last_reason)"
-                " values (?,?,?,?,?,?,?,?) on conflict(sid) do update set last_effective=excluded.last_effective,"
-                " last_subs=excluded.last_subs, last_explicit=excluded.last_explicit, last_reason=excluded.last_reason",
-                (sid, "auto", 1, now, eff, int(subs), route, reason[:300]))
-            db.execute("insert or replace into active values (?,?,?,?,?)", (sid, eff, int(subs), route, now))
-        _run(go)
     return _view(selected, pinned or not sid, eff, reason, subs, route)
 
 
-def active(sid) -> MappingProxyType:
-    """Latest actual turn state for routing. Subscriptions only until a turn has happened."""
+def active(sid, *, turn_id=None) -> MappingProxyType:
+    """Latest turn state; dispatches must also match the turn that granted spend."""
     r = None
     if sid:
         db = _connect()
         try:
-            r = db.execute("select effective, subs, explicit from active where sid=?", (sid,)).fetchone()
+            r = db.execute("select effective, subs, explicit, at from active where sid=?", (sid,)).fetchone()
         finally:
             db.close()
-    e, subs, route = r if r else ("everyday", 1, "")
+    e, subs, route, at = r if r else ("everyday", 1, "", None)
+    if not subs:
+        with _paid_lock:
+            grant = _paid_turns.get((get_hermes_home(), sid))
+            if not isinstance(grant, tuple) or grant[0] != at or (turn_id is not None and grant[1] != turn_id):
+                e, subs, route = "everyday", 1, ""
     return MappingProxyType({"effective": e, "subscriptions_only": bool(subs), "explicit": route})
 
 

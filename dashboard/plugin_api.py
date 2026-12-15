@@ -22,6 +22,7 @@ try:
     from fastapi import APIRouter, Request
     from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
+    from starlette.requests import ClientDisconnect
 except Exception:  # pragma: no cover
     APIRouter = None
 
@@ -31,6 +32,7 @@ _PACKAGE_LOCK = Lock()
 SLOTS = ("claude", "fable", "gpt", "session")
 MAX_SID = 200
 MAX_EVENTS = 12
+MAX_MODE_BODY = 4 * 1024
 
 
 class ApiError(Exception):
@@ -70,8 +72,12 @@ def _state_db():
 def _check(sid):
     if not _is_default():
         raise ApiError(404, "Default profile only")
-    if not isinstance(sid, str) or not sid or len(sid) > MAX_SID:
+    if not isinstance(sid, str) or not sid.strip() or len(sid) > MAX_SID:
         raise ApiError(400, "Missing session")
+    try:
+        sid.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ApiError(400, "Invalid session") from None
     try:
         db = _state_db()
         try:
@@ -168,16 +174,22 @@ def status(sid):
 def set_mode(body):
     if not isinstance(body, dict):
         raise ApiError(400, "Invalid body")
+    fields = {"selected", "subscriptions_only"}
+    if body.keys() - (fields | {"sid"}) or not fields.intersection(body):
+        raise ApiError(400, "Invalid preference fields")
     sid, sel, subs = body.get("sid"), body.get("selected"), body.get("subscriptions_only")
-    if not isinstance(subs, bool) or sel not in ("auto", "everyday", "professional", "exceptional"):
+    if "subscriptions_only" in body and type(subs) is not bool:
+        raise ApiError(400, "Subscriptions only must be a boolean")
+    if "selected" in body and (not isinstance(sel, str) or sel not in ("auto", "everyday", "professional", "exceptional")):
         raise ApiError(400, "Invalid mode")
     sid = _check(sid)
     metered, roles = _routing()
     store = _sibling("store")
     key = store.custom_id(sid) if roles is not None else sid
     if not metered:
-        subs = store.current(key)["pinned_subs"]  # a mode change must not change the stored preference
-    store.set_mode(key, sel, subs)
+        subs = None  # The profile disallows changes to the stored spending preference.
+    if sel is not None or subs is not None:
+        store.set_mode(key, sel, subs)
     return _view(sid, store, metered, roles)
 
 
@@ -197,10 +209,26 @@ if APIRouter is not None:
     def get_status(sid: str = ""):
         return _reply(lambda: status(sid))
 
+    def _unique_object(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError("Duplicate JSON key")
+            fields[key] = value
+        return fields
+
     @router.post("/mode")
     async def post_mode(request: Request):
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/json":
+            return JSONResponse({"error": "Expected application/json"}, status_code=415, headers=_H)
+        raw = bytearray()
         try:
-            body = json.loads((await request.body())[:4096] or b"null")
-        except ValueError:
-            body = None
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > MAX_MODE_BODY:
+                    return JSONResponse({"error": "Body exceeds 4 KiB"}, status_code=413, headers=_H)
+                raw.extend(chunk)
+            body = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+        except (ValueError, RecursionError, ClientDisconnect):
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400, headers=_H)
         return await run_in_threadpool(_reply, lambda: set_mode(body))

@@ -39,6 +39,12 @@ class StoreCase(unittest.TestCase):
 
 
 class ModeTests(StoreCase):
+    def test_partial_updates_preserve_other_preferences(self):
+        self.assertTrue(store.set_mode("s1")["pinned_subs"])
+        store.set_mode("s1", selected="professional", subscriptions_only=False)
+        self.assertEqual(store.set_mode("s1", subs=True)["selected"], "professional")
+        self.assertTrue(store.set_mode("s1", "exceptional")["pinned_subs"])
+
     def test_defaults(self):
         c = store.current("s1")
         self.assertEqual((c["selected"], c["effective"], c["subscriptions_only"], c["pinned_subs"], c["explicit"]),
@@ -178,6 +184,22 @@ class TurnTests(StoreCase):
 
 
 class ActiveTests(StoreCase):
+    def test_paid_turn_is_not_restored_from_disk_in_a_new_process(self):
+        store.set_mode("s1", "auto", False)
+        store.turn("s1", "use DeepSeek")
+        self.assertFalse(store.active("s1")["subscriptions_only"])
+        env = dict(os.environ, HERMES_HOME=self.tmp.name)
+        code = "import store; assert store.active('s1')['subscriptions_only'] is True"
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, check=True)
+
+    def test_revoking_paid_preference_cannot_resurrect_old_grant(self):
+        store.set_mode("s1", "auto", False)
+        store.turn("s1", "use DeepSeek")
+        store.set_mode("s1", subs=True)
+        self.assertTrue(store.active("s1")["subscriptions_only"])
+        store.set_mode("s1", subs=False)
+        self.assertTrue(store.active("s1")["subscriptions_only"])
+
     def test_before_first_turn_and_unknown(self):
         for sid in ("nope", None):
             a = store.active(sid)

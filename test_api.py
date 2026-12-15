@@ -206,6 +206,103 @@ class ApiTests(ApiCase):
         self.assertEqual((r["selected"], r["subscriptions_only"]), ("exceptional", True))
         self.assertEqual(self.api.status("s1")["selected"], "exceptional")
 
+    def test_two_clients_preserve_unedited_preferences(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        for custom in (False, True):
+            with self.subTest(custom=custom), TestClient(app) as first, TestClient(app) as second:
+                self.custom.dashboard_info.return_value = {"metered_enabled": True, "roles": {}} if custom else None
+                key = self.store.custom_id("s1") if custom else "s1"
+                self.store.set_mode(key, "auto", False)
+                self.assertEqual(first.get("/status?sid=s1").json()["selected"], "auto")
+                self.assertFalse(second.get("/status?sid=s1").json()["subscriptions_only"])
+                result = first.post("/mode", json={"sid": "s1", "selected": "exceptional"})
+                self.assertEqual(result.status_code, 200, result.text)
+                result = second.post("/mode", json={"sid": "s1", "subscriptions_only": True})
+                self.assertEqual(result.status_code, 200, result.text)
+                state = first.get("/status?sid=s1").json()
+                self.assertEqual((state["selected"], state["subscriptions_only"]), ("exceptional", True))
+
+    def test_mode_requires_json_content_type(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        body = b'{"sid":"s1","selected":"everyday","subscriptions_only":false}'
+        with TestClient(app) as client, mock.patch.object(self.store, "set_mode") as write:
+            for headers in ({}, {"Content-Type": "text/plain"}):
+                result = client.post("/mode", content=body, headers=headers)
+                self.assertEqual(result.status_code, 415, result.text)
+            write.assert_not_called()
+
+    def test_mode_limit_stops_reading_as_soon_as_stream_exceeds_4k(self):
+        import asyncio
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        body = b'{"sid":"s1","selected":"everyday","subscriptions_only":false}'
+        messages = iter([
+            {"type": "http.request", "body": body.ljust(4096), "more_body": True},
+            {"type": "http.request", "body": b" ", "more_body": True},
+            {"type": "http.request", "body": b" ", "more_body": False},
+        ])
+        sent = []
+        read = []
+
+        async def receive():
+            msg = next(messages)
+            read.append(msg)
+            return msg
+
+        async def send(msg):
+            sent.append(msg)
+
+        scope = {"type": "http", "method": "POST", "path": "/mode", "query_string": b"",
+                 "headers": [(b"content-type", b"application/json")]}
+        with mock.patch.object(self.store, "set_mode") as write:
+            asyncio.run(app(scope, receive, send))
+            self.assertEqual(sent[0]["status"], 413)
+            self.assertEqual(len(read), 2)
+            write.assert_not_called()
+
+    def test_mode_strict_wire_schema(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        with TestClient(app) as client, mock.patch.object(self.store, "set_mode") as write:
+            for body in (b'{"sid":"s1","selected":"auto","selected":"everyday","subscriptions_only":true}',
+                         b'{"sid":"s1","selected":null}', b'{"sid":"s1","subscriptions_only":1}',
+                         b'{"sid":"s1","selected":[]}', b'{"sid":"s1"}',
+                         b'{"sid":" ","selected":"auto"}', br'{"sid":"\ud800","selected":"auto"}',
+                         b'{"sid":true,"selected":"auto"}', b'{"sid":"","selected":"auto"}',
+                         b'{"sid":"s1","selected":"auto","subscriptions_only":false,"extra":true}',
+                         b'{"sid":"s1","selected":"auto","subscriptions_only":null}',
+                         b'{"sid":"s1","selected":"auto","subscriptions_only":false}oops',
+                         b'{"sid":"s1","selected":"auto","persistent":false}'):
+                with self.subTest(body=body):
+                    result = client.post("/mode", content=body, headers={"Content-Type": "application/json"})
+                    self.assertEqual(result.status_code, 400, result.text)
+            write.assert_not_called()
+
+    def test_mode_accepts_exactly_4k_with_json_parameters(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.api.router)
+        body = b'{"sid":"s1","selected":"everyday","subscriptions_only":false}'.ljust(4096)
+        with TestClient(app) as client:
+            result = client.post("/mode", content=body, headers={"Content-Type": "Application/JSON; charset=utf-8"})
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["selected"], "everyday")
+
     def test_set_mode_validation(self):
         for body in ({"sid": "s1", "selected": "bad", "subscriptions_only": False},
                      {"sid": "s1", "selected": "auto", "subscriptions_only": "yes"},

@@ -133,6 +133,18 @@ class ClaudePressureTests(unittest.TestCase):
         self.assertEqual(pick("review", "exceptional", usage(claude=None), explicit=True), "review")
         self.assertEqual(pick("review", "professional", {}), "reason")
 
+    def test_nonfinite_reset_is_unknown_for_specialists(self):
+        for reset in (float("nan"), float("inf"), -float("inf")):
+            with self.subTest(reset=reset):
+                self.assertEqual(pick("review", "exceptional", usage(reset=reset)), "reason")
+
+    def test_reset_timestamp_outside_float_range_is_unknown(self):
+        self.assertEqual(pick("review", "exceptional", usage(reset=10 ** 400)), "reason")
+
+    def test_reset_cannot_be_checked_against_a_nonfinite_clock(self):
+        route, _ = policy.decide("review", "exceptional", False, usage(), now=float("nan"))
+        self.assertEqual(route, "reason")
+
     def test_reset_relief(self):
         near = usage(claude=82, reset=NOW + 3600)
         self.assertEqual(pick("review", "professional", near), "review")

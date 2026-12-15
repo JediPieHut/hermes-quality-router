@@ -2,6 +2,8 @@
 import fcntl
 import json
 import os
+import re
+import stat
 import tempfile
 import time
 import urllib.error
@@ -16,7 +18,9 @@ LOCK_WAIT = 5.0  # longest wait for another refresher
 BUDGET = 25
 CLAUDE = "claude-subscription-directsdk-experimental"
 CODEX = "openai-codex"
-URL = "https://openrouter.ai/api/v1/key"
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+URL = OPENROUTER_BASE + "/key"
+_BEARER = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 NULL = {"used": None, "reset": None}
 
 
@@ -39,36 +43,60 @@ def _resolve(requested):
     return {"api_key": get_secret("OPENROUTER_API_KEY")} if requested == "openrouter" else {}
 
 
+def _openrouter_key():
+    key = (_resolve("openrouter") or {}).get("api_key")
+    return key if isinstance(key, str) and _BEARER.fullmatch(key) else None
+
+
 def _num(v):
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def http_error_302(self, req, fp, code, msg, headers):
+        # Fall through to the default error handler without parsing Location.
         return None
 
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
-def _openrouter():
+
+def _read_http(req, *, limit, timeout):
+    """Read at most limit + 1 bytes without following or draining redirects."""
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(req, timeout=timeout) as response:
+            if not 200 <= response.status < 300:
+                raise ValueError("Unexpected HTTP status")
+            raw = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
+    if len(raw) > limit:
+        raise ValueError("HTTP response too large")
+    return raw
+
+
+def _openrouter(key=None):
     """Return {used, limit}. The key stays in memory and is never logged or stored."""
     unknown = {"used": None, "limit": BUDGET}
     if not metered_enabled():
         return unknown
     try:
-        key = (_resolve("openrouter") or {}).get("api_key")
-        if not key:
+        key = _openrouter_key() if key is None else key
+        if not isinstance(key, str) or not _BEARER.fullmatch(key):
             return unknown
         req = urllib.request.Request(URL, headers={"Authorization": "Bearer " + key}, method="GET")
-        opener = urllib.request.build_opener(_NoRedirect())
-        with opener.open(req, timeout=10) as resp:
-            data = (json.loads(resp.read()) or {}).get("data") or {}
-        used, left = _num(data.get("usage_monthly")), _num(data.get("limit_remaining"))
-        if used is None:
+        raw = _read_http(req, limit=64 * 1024, timeout=10)
+        data = (json.loads(raw) or {}).get("data") or {}
+        used = _num(data.get("usage_monthly"))
+        if used is None or not 0 <= used < float("inf"):
+            return unknown
+        remaining = data.get("limit_remaining")
+        left = _num(remaining)
+        if remaining is not None and (left is None or not 0 <= left < float("inf")):
             return unknown
         limit = BUDGET if left is None else min(BUDGET, used + left)
         return {"used": used, "limit": limit}
-    except urllib.error.HTTPError as error:
-        error.close()
-        return unknown
     except Exception:
         return unknown
 
@@ -146,6 +174,19 @@ def _write(path, rec):
         raise
 
 
+def _open_lock(path):
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
+            raise OSError("Unsafe quality-router lock file")
+        os.fchmod(fd, 0o600)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def snapshot(force=False):
     """Return usage for claude, fable, gpt, session and openrouter. Never serves stale data."""
     try:
@@ -157,7 +198,7 @@ def snapshot(force=False):
             hit = _read(path, _now())
             if hit:
                 return hit
-        fd = os.open(d / "meters.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fd = _open_lock(d / "meters.lock")
     except Exception:
         return _empty()
     try:

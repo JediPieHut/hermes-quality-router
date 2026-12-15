@@ -1,5 +1,6 @@
 """Run as a Hermes no-agent cron script, independent of the current working directory."""
 
+import importlib
 import importlib.util
 import os
 import sys
@@ -20,14 +21,18 @@ if __name__ == "__main__":
     root = home / "plugins" / "quality-router"
     if not (root / "plugin.yaml").is_file():
         raise SystemExit("Install quality-router in the same profile first.")
-    name = "_quality_router_weekly"
-    spec = importlib.util.spec_from_file_location(name, root / "__init__.py", submodule_search_locations=[str(root)])
-    package = importlib.util.module_from_spec(spec)
-    sys.modules[name] = package
-    spec.loader.exec_module(package)
-    if not package.metered_enabled():
-        raise SystemExit("Metered OpenRouter access is disabled for this profile.")
     try:
+        name = "_quality_router_weekly"
+        spec = importlib.util.spec_from_file_location(
+            name, root / "__init__.py", submodule_search_locations=[str(root)]
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("Cannot load the installed quality-router package")
+        package = importlib.util.module_from_spec(spec)
+        sys.modules[name] = package
+        spec.loader.exec_module(package)
+        if not package.metered_enabled():
+            raise SystemExit("Metered OpenRouter access is disabled for this profile.")
         runner = importlib.import_module(name + ".weekly")
         runner.main()
     except Exception as exc:  # noqa: BLE001 - never include provider bodies in cron alerts

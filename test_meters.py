@@ -161,6 +161,28 @@ class SnapshotTests(MeterCase):
 
 
 class LockTests(MeterCase):
+    def test_refuses_linked_or_nonregular_lock_files(self):
+        self.dir.mkdir(parents=True)
+        target = self.dir / "target"
+        target.write_text("unchanged")
+        target.chmod(0o644)
+        lock = self.dir / "meters.lock"
+        for kind in ("symlink", "hardlink", "fifo"):
+            with self.subTest(kind=kind):
+                if kind == "symlink":
+                    lock.symlink_to(target)
+                elif kind == "hardlink":
+                    os.link(target, lock)
+                else:
+                    os.mkfifo(lock)
+                try:
+                    self.assertEqual(meters.snapshot(force=True), meters._empty())
+                    self.assertEqual(self.calls, [])
+                    self.assertEqual(target.read_text(), "unchanged")
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+                finally:
+                    lock.unlink()
+
     def hold(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.dir / "meters.lock", os.O_CREAT | os.O_RDWR, 0o600)
@@ -248,11 +270,13 @@ class OpenRouterTests(unittest.TestCase):
 
     def fake_urlopen(self, payload, seen):
         class Resp:
+            status = 200
+
             def __enter__(s):
                 return s
             def __exit__(s, *a):
                 return False
-            def read(s):
+            def read(s, size):
                 return json.dumps(payload).encode()
         def opener(req, timeout=None):
             seen.append((req.full_url, dict(req.header_items()), req.get_method(), timeout))
@@ -265,6 +289,26 @@ class OpenRouterTests(unittest.TestCase):
         with mock.patch.object(meters, "_resolve", lambda requested: res), \
                 mock.patch("urllib.request.OpenerDirector.open", side_effect=self.fake_urlopen(payload, seen)):
             return meters._openrouter(), seen
+
+    def test_rejects_oversized_usage_even_if_json_is_valid(self):
+        from io import BytesIO
+
+        raw = b'{"data":{"usage_monthly":1}}' + b" " * (64 * 1024)
+        seen = []
+
+        class Response(BytesIO):
+            status = 200
+
+            def read(self, size=-1):
+                seen.append(size)
+                return super().read(size)
+
+        response = Response(raw)
+        with mock.patch.object(meters, "_resolve", return_value={"api_key": SECRET}), \
+                mock.patch("urllib.request.OpenerDirector.open", return_value=response):
+            self.assertEqual(meters._openrouter(), {"used": None, "limit": meters.BUDGET})
+        self.assertEqual(seen, [64 * 1024 + 1])
+        self.assertTrue(response.closed)
 
     def test_reads_usage_and_builds_request(self):
         out, seen = self.run_or({"data": {"usage_monthly": 4.2, "limit_remaining": 30}})
@@ -282,6 +326,14 @@ class OpenRouterTests(unittest.TestCase):
     def test_null_limit_remaining_keeps_budget(self):
         out, _ = self.run_or({"data": {"usage_monthly": 1, "limit_remaining": None}})
         self.assertEqual(out, {"used": 1.0, "limit": 25})
+
+    def test_invalid_quota_numbers_are_unknown(self):
+        for data in ({"usage_monthly": -1}, {"usage_monthly": float("inf")},
+                     {"usage_monthly": 1, "limit_remaining": float("nan")},
+                     {"usage_monthly": 1, "limit_remaining": "10"}):
+            with self.subTest(data=data):
+                out, _ = self.run_or({"data": data})
+                self.assertEqual(out, {"used": None, "limit": meters.BUDGET})
 
     def test_missing_usage_is_unknown(self):
         out, _ = self.run_or({"data": {}})

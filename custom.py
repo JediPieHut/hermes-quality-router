@@ -91,6 +91,9 @@ def _worker(role: str, entry: object) -> Worker:
         raise ValueError(f"{path}.model must be a non-empty, printable model ID.")
     if not isinstance(billing, str) or billing not in _BILLING:
         raise ValueError(f"{path}.billing must be subscription, local or metered.")
+    # `openai` is also a legacy OpenRouter alias in Hermes.
+    if provider.lower() in ("openrouter", "openai") and billing != "metered":
+        raise ValueError(f"{path}.billing must be metered for OpenRouter.")
     effort = entry.get("reasoning_effort")
     if "reasoning_effort" in entry and (
             (not isinstance(effort, str) and effort is not False) or parse_reasoning_effort(effort) is None):

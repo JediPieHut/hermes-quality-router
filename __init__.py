@@ -45,15 +45,18 @@ def metered_enabled() -> bool:
 # CLI sessions may also export their ID process-wide. Only trust that value
 # when the tool call itself supplies it, not in an unrelated worker thread.
 _dispatch_id = ContextVar("quality_router_dispatch", default=None)
+_dispatch_turn_id = ContextVar("quality_router_dispatch_turn", default="")
 
 
-def _scope_dispatch(tool_name, args, next_call, session_id="", **_):
+def _scope_dispatch(tool_name, args, next_call, session_id="", turn_id="", **_):
     if tool_name != "delegate_task":
         return next_call(args)
     token = _dispatch_id.set(session_id or "")
+    turn_token = _dispatch_turn_id.set(turn_id or "")
     try:
         return next_call(args)
     finally:
+        _dispatch_turn_id.reset(turn_token)
         _dispatch_id.reset(token)
 
 
@@ -141,7 +144,7 @@ def _provider_class():
             if configured is not None:
                 sid = store.custom_id(sid)
             try:
-                state = (getattr(store, "active", None) or store.current)(sid)  # immutable turn snapshot
+                state = store.active(sid, turn_id=_dispatch_turn_id.get())
             except Exception:
                 logger.warning("quality: store unavailable; subscriptions only", exc_info=True)
                 state = {"effective": "everyday", "subscriptions_only": True, "explicit": ""}
@@ -199,23 +202,26 @@ def _provider_class():
 
 
 def _pre_llm_call(session_id: str = "", user_message: Any = None, platform: str = "",
-                  parent_session_id: str = "", **_: Any):
+                  parent_session_id: str = "", turn_id: str = "", **_: Any):
     if not session_id or parent_session_id or str(platform or "").lower() == "cron":
-        return None
-    if not isinstance(user_message, str) or not user_message.strip():
         return None
     from . import store
 
+    store.revoke_paid_turn(session_id)
+    store.revoke_paid_turn(store.custom_id(session_id))
     try:
         configured = custom.load_config()
     except ValueError as exc:
         logger.warning("quality: %s", exc)
         return {"context": "Quality worker configuration is invalid. Do not delegate until it is fixed."}
     try:
-        state = (store.turn(store.custom_id(session_id), user_message, custom=True) if configured is not None
-                 else store.turn(session_id, user_message))
+        is_custom = configured is not None
+        sid = store.custom_id(session_id) if is_custom else session_id
+        state = store.turn(sid, user_message, custom=is_custom, turn_id=turn_id)
     except Exception:
         logger.debug("quality: turn hook skipped", exc_info=True)
+        return None
+    if not isinstance(user_message, str) or not user_message.strip():
         return None
     level = state.get("effective") or "everyday"
     if configured is not None:
@@ -302,14 +308,14 @@ def _command(raw_args: str = "", session_id: str = "", session_agent: Any = _UNS
             return f"Metered routing is disabled for this profile. {hint}"
         if configured is not None:
             sid = store.custom_id(sid)
-        state = store.current(sid)
         if not word:
-            return f"{_status(state, enabled, configured)}\n{USAGE}"
-        selected = word if word in MODES else (state.get("selected") or "auto")
-        subs = bool(state.get("pinned_subs", state.get("subscriptions_only"))) if word in MODES else word == "subscriptions"
+            return f"{_status(store.current(sid), enabled, configured)}\n{USAGE}"
+        selected = word if word in MODES else None
+        subs = None if word in MODES else word == "subscriptions"
         return _status(store.set_mode(sid, selected, subs), enabled, configured) + " Changes apply starting with your next message."
-    except Exception as exc:
-        return f"Quality command failed: {exc}"
+    except Exception:
+        logger.warning("quality: command failed", exc_info=True)
+        return "Quality command failed. Check your settings and try again."
 
 
 def register(ctx) -> None:

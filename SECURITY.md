@@ -10,7 +10,7 @@ This is a native Hermes plugin. Review the pinned source before installing it. A
 
 ## What the spending switch covers
 
-The switch blocks the preset’s OpenRouter workers or custom roles labelled `metered`. The router trusts the billing labels you set. It cannot verify that a provider treats a model as local or included in a subscription.
+The switch blocks the preset’s OpenRouter workers or custom roles labelled `metered`. OpenRouter requires `metered`. The router trusts the labels you set for other providers. It cannot verify that a provider treats a model as local or included in a subscription.
 
 Set limits with your provider. Custom routes have no plugin spending cap. The switch does not cover the main model, other plugins, tools, external fallbacks or a separately scheduled benchmark.
 

@@ -1,25 +1,28 @@
 """Weekly, data-only OpenRouter selection. No model gets a tool or a real conversation."""
 
 import fcntl
+import http.client
 import json
 import os
 import secrets
 import statistics
 import tempfile
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import datetime, timezone
 from threading import Lock
 
-import requests
-
 from . import budget, or_catalog
 from .evolution import BASE, DEFAULTS, directory, valid
+from .meters import OPENROUTER_BASE, _open_lock, _openrouter, _openrouter_key, _read_http
 from .spend import metered_enabled
 
-API = "https://openrouter.ai/api/v1/"
+API = OPENROUTER_BASE + "/"
 LIMIT = 0.50
+CATALOG_BYTES = 8 * 1024 * 1024
+RESPONSE_BYTES = 1024 * 1024
 mutex = Lock()
 
 
@@ -44,35 +47,31 @@ def saved(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def debit(week, amount):
+def debit(week, amount, *, incurred=False):
     path = directory() / "research-spend.json"
     with mutex:
         old = saved(path)
         total = amount + (old["reserved"] if old.get("week") == week else 0)
-        if not 0 < total <= LIMIT:
+        if not 0 < total < float("inf") or (not incurred and total > LIMIT):
             raise Stop("Weekly test allowance reached")
         atomic(path, {"week": week, "reserved": total})
 
 
-def credit():
-    from .meters import _openrouter
-
-    data = _openrouter()
+def credit(key):
+    data = _openrouter(key)
     return data["used"], data["limit"]
 
 
 def post(key, payload):
     if not metered_enabled():
         raise Stop("Metered OpenRouter access is disabled for this profile")
-    r = requests.post(
+    req = urllib.request.Request(
         API + "chat/completions",
-        json=payload,
-        timeout=(5, 20),
-        allow_redirects=False,
-        headers={"Authorization": "Bearer " + key},
+        data=json.dumps(payload, allow_nan=False).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+        method="POST",
     )
-    r.raise_for_status()
-    return r.json()
+    return json.loads(_read_http(req, limit=RESPONSE_BYTES, timeout=20))
 
 
 def call(key, model, rates, payload, week):
@@ -90,18 +89,25 @@ def call(key, model, rates, payload, week):
     if size > 11000:
         raise ValueError("payload too large")
     cost = ((size + 1200) * rates[0] + 900 * rates[1]) / 1e6
-    used, limit = credit()
-    if used is None or not 0 <= used < min(limit, 25) - 1:
-        raise Stop("OpenRouter usage is unknown or too high to run the test")
-    hold = budget.reserve(cost, used, limit)
+
+    def weekly_usage():
+        used, limit = credit(key)
+        return {"used": used, "limit": min(limit, budget.CAP) - 1}
+
+    hold = budget.reserve(cost, read_usage=weekly_usage)
     if hold is None:
         raise Stop("Could not reserve OpenRouter budget for the test")
     try:
         debit(week, cost)
         result = post(key, body)
-        billed = result.get("usage", {}).get("cost")
-        if type(billed) not in (int, float) or not 0 <= billed <= cost:
-            raise Stop("The reported test cost is missing, invalid or above the estimate")
+        usage = result.get("usage") if isinstance(result, dict) else None
+        billed = usage.get("cost") if isinstance(usage, dict) else None
+        if not isinstance(billed, (int, float)) or isinstance(billed, bool) or not 0 <= billed < float("inf"):
+            raise Stop("The reported test cost is missing or invalid")
+        if billed > cost:
+            # The excess has already been billed; persist it even beyond the cap.
+            debit(week, billed - cost, incurred=True)
+            raise Stop("The reported test cost is above the estimate")
         if result.get("model") != model:
             raise ValueError("model mismatch")
         return result
@@ -110,9 +116,9 @@ def call(key, model, rates, payload, week):
 
 
 def fetch(path):
-    r = requests.get(API + path, timeout=(5, 20))
-    r.raise_for_status()
-    return json.loads(r.content, strict=False)["data"]
+    req = urllib.request.Request(API + path, method="GET")
+    limit = CATALOG_BYTES if path == "models" else RESPONSE_BYTES
+    return json.loads(_read_http(req, limit=limit, timeout=20), strict=False)["data"]
 
 
 def health(model):
@@ -125,7 +131,7 @@ def health(model):
             and e.get("context_length", 0) >= 65536
             for e in eps
         )
-    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, AttributeError):
         return False
 
 
@@ -159,7 +165,7 @@ def probe(key, role, model, rates, week):
         except Stop:
             raise
         except (
-            requests.RequestException,
+            OSError, http.client.HTTPException,
             ValueError,
             TypeError,
             KeyError,
@@ -320,14 +326,12 @@ def refresh(key, week):
 def main():
     if not metered_enabled():
         raise Stop("Metered OpenRouter access is disabled for this profile")
-    from agent.secret_scope import get_secret
-
     folder = directory()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     week = (datetime.now(timezone.utc).date().toordinal() - 1) // 7
-    with (folder / "weekly.lock").open("a") as lock:
+    with os.fdopen(_open_lock(folder / "weekly.lock"), "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        key = get_secret("OPENROUTER_API_KEY")
+        key = _openrouter_key()
         if not key:
             raise Stop("OPENROUTER_API_KEY is not available in this profile")
         print(refresh(key, week))

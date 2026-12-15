@@ -62,9 +62,9 @@ def _level(slot, now, session=False):
     """Return (level 0-3, exhausted, unknown). Bad, missing or stale readings are unknown at level 2."""
     slot = slot or {}
     used, reset = slot.get("used"), slot.get("reset")
-    if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or used < 0:
+    if not _finite(used) or used < 0:
         return 2, False, True
-    if reset is not None and (isinstance(reset, bool) or not isinstance(reset, (int, float)) or reset <= now):
+    if reset is not None and (not _finite(reset) or not _finite(now) or reset <= now):
         return 2, False, True  # window has rolled over or the reset time is bad
     if used >= 100:
         return 3, True, False
@@ -113,7 +113,10 @@ def _allowed(route, tier, usage, explicit, now):
 
 
 def _finite(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return type(v) in (int, float) and math.isfinite(v)
+    except OverflowError:
+        return False
 
 
 def _paid_ok(usage, subscriptions_only):

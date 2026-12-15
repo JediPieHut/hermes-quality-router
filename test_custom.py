@@ -17,6 +17,13 @@ def deleg(routes, **settings):
 
 
 class CustomRoutingTests(Base):
+    def test_openrouter_cannot_be_declared_non_metered(self):
+        for provider in ("openrouter", "OpenRouter", "openai"):
+            for billing in ("subscription", "local"):
+                with self.subTest(provider=provider, billing=billing):
+                    with self.assertRaisesRegex(DelegationRouteError, "metered"):
+                        self.run_route(deleg({"reason": worker(provider, "vendor/model", billing)}))
+
     def run_route(self, config, option=None, sid="chat"):
         from gateway.session_context import scoped_current_session_id
 
@@ -226,7 +233,7 @@ class CustomSurfacesTests(Base):
             self.assertEqual(self.store.calls, [])
         with self.profile(deleg(routes, allow_metered=True)), patch.object(self.mod, "metered_enabled", side_effect=AssertionError):
             self.assertIn("metered allowed", cmd("metered", session_id="chat"))
-            self.assertEqual(self.store.calls[-1], ("set_mode", self.store.custom_id("chat"), "auto", False))
+            self.assertEqual(self.store.calls[-1], ("set_mode", self.store.custom_id("chat"), None, False))
             self.assertIn("subscriptions only", cmd("subscriptions", session_id="chat"))
             self.assertIn("no eligible", cmd("", session_id="chat"))
 
