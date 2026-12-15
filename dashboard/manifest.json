@@ -3,7 +3,7 @@
   "label": "Quality router",
   "description": "Routing controls and status for each chat in Hermes Desktop.",
   "icon": "Route",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "tab": { "path": "/quality-router", "hidden": true },
   "slots": [],
   "api": "plugin_api.py"

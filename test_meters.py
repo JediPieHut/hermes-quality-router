@@ -204,7 +204,7 @@ class OpenRouterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, \
              mock.patch("hermes_constants.get_hermes_home", return_value=Path(home)), \
              mock.patch.object(meters, "_resolve") as resolve, \
-             mock.patch.object(meters.urllib.request, "urlopen") as urlopen:
+             mock.patch("urllib.request.OpenerDirector.open") as urlopen:
             self.assertEqual(meters._openrouter(), {"used": None, "limit": 25})
             resolve.assert_not_called()
             urlopen.assert_not_called()
@@ -220,6 +220,31 @@ class OpenRouterTests(unittest.TestCase):
             marker.unlink()
             marker.symlink_to(other)
             self.assertFalse(meters.metered_enabled())
+
+    def test_refuses_usage_redirects(self):
+        from email.message import Message
+        from io import BytesIO
+        from urllib.response import addinfourl
+
+        class RedirectResponse(addinfourl):
+            msg = "Redirect"
+
+        for status in (301, 302, 303, 307, 308):
+            for target in ("/other", "https://other.invalid/usage"):
+                with self.subTest(status=status, target=target):
+                    seen = []
+
+                    def respond(handler, req):
+                        seen.append(req.full_url)
+                        headers = Message()
+                        headers["Location"] = target
+                        return RedirectResponse(BytesIO(), headers, req.full_url, status)
+
+                    with mock.patch.object(meters, "_resolve", return_value={"api_key": SECRET}), \
+                            mock.patch("urllib.request.HTTPSHandler.https_open", respond):
+                        result = meters._openrouter()
+                    self.assertEqual(seen, [meters.URL])
+                    self.assertEqual(result, {"used": None, "limit": meters.BUDGET})
 
     def fake_urlopen(self, payload, seen):
         class Resp:
@@ -238,7 +263,7 @@ class OpenRouterTests(unittest.TestCase):
         seen = []
         res = resolved if resolved is not None else {"api_key": SECRET}
         with mock.patch.object(meters, "_resolve", lambda requested: res), \
-                mock.patch("urllib.request.urlopen", self.fake_urlopen(payload, seen)):
+                mock.patch("urllib.request.OpenerDirector.open", side_effect=self.fake_urlopen(payload, seen)):
             return meters._openrouter(), seen
 
     def test_reads_usage_and_builds_request(self):
@@ -271,7 +296,7 @@ class OpenRouterTests(unittest.TestCase):
         def boom(req, timeout=None):
             raise OSError("failed with " + SECRET)
         with mock.patch.object(meters, "_resolve", lambda requested: {"api_key": SECRET}), \
-                mock.patch("urllib.request.urlopen", boom):
+                mock.patch("urllib.request.OpenerDirector.open", side_effect=boom):
             out = meters._openrouter()
         self.assertEqual(out, {"used": None, "limit": 25})
 

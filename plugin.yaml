@@ -1,7 +1,7 @@
 name: quality-router
 label: Quality router
 kind: standalone
-version: 0.2.0
+version: 0.2.1
 author: JediPieHut
 license: MIT
 config_schema:

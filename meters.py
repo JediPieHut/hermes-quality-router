@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -42,6 +43,11 @@ def _num(v):
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _openrouter():
     """Return {used, limit}. The key stays in memory and is never logged or stored."""
     unknown = {"used": None, "limit": BUDGET}
@@ -52,13 +58,17 @@ def _openrouter():
         if not key:
             return unknown
         req = urllib.request.Request(URL, headers={"Authorization": "Bearer " + key}, method="GET")
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(req, timeout=10) as resp:
             data = (json.loads(resp.read()) or {}).get("data") or {}
         used, left = _num(data.get("usage_monthly")), _num(data.get("limit_remaining"))
         if used is None:
             return unknown
         limit = BUDGET if left is None else min(BUDGET, used + left)
         return {"used": used, "limit": limit}
+    except urllib.error.HTTPError as error:
+        error.close()
+        return unknown
     except Exception:
         return unknown
 
