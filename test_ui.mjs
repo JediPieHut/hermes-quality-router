@@ -74,12 +74,12 @@ test('source: no external endpoints, no JSX build, no portal import, colours onl
 
 // ---- pure helpers ----
 test('chipLabel and chipColour', () => {
-  assert.equal(M.chipLabel(status()), 'Auto · Professional')
+  assert.equal(M.chipLabel(status()), 'Auto')
   assert.equal(M.chipLabel(status({ selected: 'exceptional', effective: 'exceptional' })), 'Exceptional')
   assert.equal(M.chipLabel(null), 'Auto')
-  assert.equal(M.chipColour(status()), M.AURORA.accent)
-  assert.equal(M.chipColour(status({ effective: 'everyday' })), M.AURORA.sky)
-  assert.equal(M.chipColour(status({ effective: 'exceptional' })), M.AURORA.accent2)
+  assert.equal(M.chipColour(status()), M.AURORA.accent3)
+  assert.equal(M.chipColour(status({ selected: 'everyday' })), M.AURORA.sky)
+  assert.equal(M.chipColour(status({ selected: 'exceptional' })), M.AURORA.accent2)
   assert.equal(M.chipColour(null), M.AURORA.dim)
 })
 
@@ -110,12 +110,22 @@ test('formatters', () => {
   assert.equal(M.meterColour(80), M.AURORA.warn)
   assert.equal(M.meterColour(95), M.AURORA.crit)
   assert.equal(M.meterColour(null), M.AURORA.dim)
-  assert.equal(M.eventKind({ status: 'ran' }), 'Ran')
-  assert.equal(M.chipLabel(status({ selected: 'everyday', effective: 'exceptional' })), 'Exceptional · once')
+  assert.equal(M.eventKind({ status: 'ran' }), 'Finished')
+  assert.equal(M.chipLabel(status({ selected: 'everyday', effective: 'exceptional' })), 'Everyday')
   assert.equal(M.eventKind({ status: 'running' }), 'Running')
-  assert.equal(M.eventKind({ status: 'unavailable' }), 'No calls')
-  assert.equal(M.eventKind({ status: 'verified' }), 'Verified run')
-  assert.equal(M.eventKind({ status: 'routed' }), 'Route decision')
+  assert.equal(M.eventKind({ status: 'unavailable' }), 'No model calls')
+  assert.equal(M.eventKind({ status: 'verified' }), 'Finished')
+  assert.equal(M.eventKind({ status: 'routed' }), 'Picked')
+})
+
+test('only identical nearby choices are grouped; actual runs remain separate', () => {
+  const choice = { status: 'decision', model: 'gpt-6.2-sol', requested: 'reason', chosen: 'reason', reason: 'Same reason', at: NOW }
+  const run = { status: 'ran', model: choice.model, reason: '2 calls', at: NOW }
+  const changed = { ...choice, at: NOW - 4, reason: 'Another reason' }
+  const old = { ...choice, at: NOW - 600 }
+  const { runs, choices } = M.splitActivity([run, choice, { ...run }, { ...choice, at: NOW - 3 }, changed, old])
+  assert.deepEqual(runs, [run, run])
+  assert.deepEqual(choices, [{ event: choice, count: 2 }, { event: changed, count: 1 }, { event: old, count: 1 }])
 })
 
 test('popoverPosition stays inside viewport and flips above when no room below', () => {
@@ -310,7 +320,13 @@ test('Popover body: four radio choices, switch, usage, reasons, events', () => {
   const sw = find(tree, n => n.props.role === 'switch')
   assert.equal(sw.length, 1); assert.equal(sw[0].props['aria-checked'], false)
   const t = text(tree)
-  for (const s of ['Everyday', 'Professional', 'Exceptional', 'Subscriptions only', 'Claude', 'Fable week', 'GPT week', 'Claude session', 'OpenRouter this month', '$3.50', '$25', '42%', 'Needs care', 'Haiku', 'Verified run', 'Route decision', '15m ago']) {
+  const sections = find(tree, n => n.type === 'details')
+  assert.equal(sections.length, 3)
+  assert.ok(sections.every(n => !n.props.open))
+  assert.match(text(find(tree, n => n.props['aria-label'] === 'Recent subagent runs')[0]), /Haiku.*Finished.*15m ago/)
+  assert.match(text(find(tree, n => n.props['aria-label'] === 'Recent model choices')[0]), /Sol.*reasoning/)
+  assert.doesNotMatch(t, /Route decision|Auto · Professional/)
+  for (const s of ['Everyday', 'Professional', 'Exceptional', 'Subscriptions only', 'Claude', 'Fable week', 'GPT week', 'Claude session', 'OpenRouter this month', '$3.50', '$25', '42%', 'Needs care', 'Model choices', 'Model activity']) {
     assert.ok(t.includes(s), `missing ${s}`)
   }
 })

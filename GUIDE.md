@@ -126,7 +126,7 @@ The preset adjusts routing at 65%, 80% and 90% usage. It can ease a restriction 
 
 To save Fable's allowance for the final draft, try `Go all out. Use Fable to write the launch announcement from the verified release notes.` If Fable is out of quota, the preset can try Opus and then Sol.
 
-In Recent model events, compare the routing decision with the recorded run. A provider can fail after selection. If both subscriptions run out, the task can fail rather than switch to a paid API.
+Open **Model activity** to see recorded subagent runs. Open **Model choices** inside it to see which models the router picked. A provider can fail after selection. If both subscriptions run out, the task can fail rather than switch to a paid API.
 
 See the [routing rules](policy.py), [model IDs and fallbacks](./__init__.py), [chat state](store.py) and [usage reader](meters.py). Edit custom routes in the Hermes config. Desktop shows assignments but does not edit model IDs.
 

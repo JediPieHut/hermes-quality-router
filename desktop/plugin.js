@@ -45,10 +45,10 @@ const tint = (hex, pct) => `color-mix(in srgb, ${hex} ${pct}%, transparent)`
 // ---- model ------------------------------------------------------------------
 
 const MODES = [
-  { key: 'auto', label: 'Auto', hint: 'Chooses a mode for each message' },
-  { key: 'everyday', label: 'Everyday', hint: 'Quick, light work' },
+  { key: 'auto', label: 'Auto', hint: 'Choose per message' },
+  { key: 'everyday', label: 'Everyday', hint: 'Quick tasks' },
   { key: 'professional', label: 'Professional', hint: 'Build, test and review' },
-  { key: 'exceptional', label: 'Exceptional', hint: 'Fable when available' }
+  { key: 'exceptional', label: 'Exceptional', hint: 'Fable if available' }
 ]
 const MODE_KEYS = MODES.map(m => m.key)
 const TIERS = MODE_KEYS.slice(1)
@@ -61,12 +61,10 @@ const LOCAL_COPY = 'Subscription and local routes can still run.'
 
 export function chipLabel(d) {
   if (!d) return 'Auto'
-  if (d.selected === 'auto') return d.effective ? `Auto · ${cap(d.effective)}` : 'Auto'
-  if (d.effective && d.selected !== d.effective) return `${cap(d.effective)} · once`
   return cap(d.selected)
 }
 
-export const chipColour = d => (d && TIER_COLOUR[d.effective]) || A.dim
+export const chipColour = d => d?.selected === 'auto' ? A.accent3 : TIER_COLOUR[d?.selected] || A.dim
 
 /** Accept only a well-formed status for this chat; anything else is null. */
 export function validateStatus(d, sid) {
@@ -112,8 +110,28 @@ export function fmtAgo(at, now) {
 }
 
 export const meterColour = v => (num(v) === null ? A.dim : v < 70 ? A.ok : v < 90 ? A.warn : A.crit)
-export const eventKind = e => e?.status === 'ran' ? 'Ran' : e?.status === 'running' ? 'Running' : e?.status === 'unavailable' ? 'No calls' : (['verified', 'ran', 'ok', 'success', 'completed'].includes(String(e?.status)) ? 'Verified run' : 'Route decision')
-const eventFailed = e => ['failed', 'error'].includes(String(e?.status))
+const RUN_STATES = new Map([
+  ['ran', 'Finished'], ['running', 'Running'], ['unavailable', 'No model calls'],
+  ['verified', 'Finished'], ['ok', 'Finished'], ['success', 'Finished'], ['completed', 'Finished'],
+  ['failed', 'Failed'], ['error', 'Failed']
+])
+export const eventKind = e => RUN_STATES.get(e?.status) ?? 'Picked'
+
+export function splitActivity(events) {
+  const runs = [], choices = []
+  for (const event of events) {
+    if (RUN_STATES.has(event.status)) runs.push(event)
+    else {
+      // Choices and actual runs have no shared ID. Never infer a run from a choice.
+      const last = choices.at(-1), at = num(event.at)
+      const elapsed = last && num(last.event.at) !== null && at !== null ? last.event.at - at : Infinity
+      if (elapsed >= 0 && elapsed <= 300 &&
+          ['status', 'model', 'requested', 'chosen', 'reason', 'cost'].every(k => last.event[k] === event[k])) last.count++
+      else choices.push({ event, count: 1 })
+    }
+  }
+  return { runs, choices }
+}
 
 /** Fixed-position placement that stays inside the viewport and flips above when short of room below. */
 export function popoverPosition(rect, vp) {
@@ -212,11 +230,10 @@ const S = {
     boxShadow: `inset 0 1px 0 ${A.glassEdge}, 0 24px 60px -20px ${A.shadow}, 0 0 40px -22px ${tint(A.accent, 60)}`
   },
   edge: { position: 'absolute', inset: '0 0 auto 0', height: '3px', background: `linear-gradient(90deg, ${A.accent}, ${A.sky} 45%, ${A.accent2})` },
-  kicker: { fontFamily: A.mono, fontSize: '0.66rem', letterSpacing: '0.16em', textTransform: 'uppercase', color: A.dim, margin: 0 },
   head: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', margin: '0.2rem 0 0.5rem' },
   now: { fontFamily: A.display, fontSize: '1.05rem', fontWeight: 600, margin: 0, color: A.text },
   reason: { color: A.muted, margin: '0.15rem 0 0.7rem', lineHeight: 1.45 },
-  group: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(9.5rem, 1fr))', gap: '0.4rem' },
+  group: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr))', gap: '0.4rem' },
   choice: (on, colour) => ({
     ...reset, margin: 0, minHeight: '2.75rem', padding: '0.45rem 0.6rem', borderRadius: '12px', display: 'grid', gap: '0.1rem',
     border: `1px solid ${on ? tint(colour, 60) : A.line}`, background: on ? tint(colour, 14) : A.glass
@@ -226,19 +243,18 @@ const S = {
   switchRow: { ...reset, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', width: '100%', minHeight: '2.75rem', margin: '0.5rem 0 0', padding: '0.3rem 0.1rem', background: 'transparent', border: 0 },
   track: on => ({ position: 'relative', flex: 'none', width: '2.2rem', height: '1.2rem', borderRadius: '999px', background: on ? A.accent : A.panel2, border: `1px solid ${on ? 'transparent' : A.line2}` }),
   knob: on => ({ position: 'absolute', top: '0.1rem', left: on ? '1.1rem' : '0.12rem', width: '0.9rem', height: '0.9rem', borderRadius: '999px', background: on ? A.onAccent : A.muted }),
-  h: { ...{ fontFamily: A.mono, fontSize: '0.66rem', letterSpacing: '0.16em', textTransform: 'uppercase', color: A.dim }, margin: '0.9rem 0 0.4rem', fontWeight: 500 },
+  details: { borderTop: `1px solid ${A.line}`, marginTop: '0.35rem' },
+  summary: { ...reset, fontWeight: 600, lineHeight: 1.4, padding: '0.55rem 0.1rem' },
   meters: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(7.5rem, 1fr))', gap: '0.5rem 0.8rem', margin: 0, padding: 0, listStyle: 'none' },
   meterTop: { display: 'flex', justifyContent: 'space-between', gap: '0.4rem', color: A.muted },
   bar: { height: '0.3rem', borderRadius: '999px', background: A.panel2, overflow: 'hidden', marginTop: '0.2rem' },
   fill: (pct, colour) => ({ width: `${Math.max(0, Math.min(100, pct ?? 0))}%`, height: '100%', background: colour }),
   small: { color: A.dim, fontSize: '0.7rem', fontFamily: A.mono },
-  events: { margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.3rem' },
-  event: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '0.1rem 0.5rem', padding: '0.4rem 0', borderTop: `1px solid ${A.line}` },
-  tag: colour => ({ display: 'inline-flex', fontSize: '0.66rem', fontWeight: 600, padding: '0.05rem 0.4rem', borderRadius: '999px', color: colour, border: `1px solid ${tint(colour, 40)}`, background: tint(colour, 12), marginRight: '0.35rem' }),
-  note: { color: A.dim, fontSize: '0.72rem', margin: '0.7rem 0 0' },
+  events: { margin: 0, padding: 0, listStyle: 'none' },
+  event: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '0.15rem 0.5rem', alignItems: 'baseline', padding: '0.3rem 0', borderTop: `1px solid ${A.line}` },
+  note: { color: A.muted, fontSize: '0.72rem', margin: '0.35rem 0 0.55rem' },
   btn: { ...reset, margin: 0, minHeight: '2rem', minWidth: '2rem', padding: '0.15rem 0.6rem', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600, background: A.glass, border: `1px solid ${A.line2}` },
   alert: { ...{ color: A.text }, margin: '0.6rem 0 0', padding: '0.5rem 0.65rem', borderRadius: '12px', border: `1px solid ${tint(A.crit, 45)}`, background: tint(A.crit, 10) },
-  warn: { color: A.warn, margin: '0.5rem 0 0', fontSize: '0.74rem' }
 }
 
 // ---- rendering --------------------------------------------------------------
@@ -259,7 +275,6 @@ function Meter({ label, used, resetAt, now, text }, key) {
 function stockUsage(u, now) {
   const orPct = u.openrouter.used === null ? null : (u.openrouter.used / (u.openrouter.limit || 25)) * 100
   return [
-    jsx('h3', { style: S.h, children: 'Usage' }, 'usage-title'),
     jsxs('ul', { style: S.meters, 'aria-label': 'Current usage', children: [
       ...METERS.map(([k, label]) => Meter({ label, used: u[k].used, resetAt: u[k].reset, now }, k)),
       Meter({ label: 'OpenRouter this month', used: orPct, now, text: u.openrouter.used === null ? '—' : `$${u.openrouter.used.toFixed(2)} of $${u.openrouter.limit}` }, 'openrouter')
@@ -270,7 +285,6 @@ function stockUsage(u, now) {
 function configuredRoles(roles, meteredEnabled) {
   const entries = Object.entries(roles)
   return [
-    jsx('h3', { style: S.h, children: 'Configured roles' }, 'roles-title'),
     entries.length ? jsx('dl', { style: S.meters, children: entries.map(([option, model]) => jsxs('div', { children: [
       jsx('dt', { style: S.small, children: option }),
       jsx('dd', { style: { margin: 0 }, children: model })
@@ -281,11 +295,23 @@ function configuredRoles(roles, meteredEnabled) {
   ]
 }
 
+function ActivityRow(e, now, i, count = 1, custom = false) {
+  const kind = eventKind(e), colour = kind === 'Failed' ? A.crit : kind === 'Running' ? A.sky : A.muted
+  const model = !custom && Object.hasOwn(names, e.model) ? names[e.model] : String(e.model || 'Unknown model')
+  const roleChange = e.requested && e.chosen && e.requested !== e.chosen ? `${cap(e.requested)} → ${cap(e.chosen)}` : ''
+  const description = [kind === 'Picked' ? roleChange : kind, typeof e.reason === 'string' ? e.reason : ''].filter(Boolean).join(' · ')
+  return jsxs('li', { style: i ? S.event : { ...S.event, borderTop: 0 }, children: [
+    jsxs('span', { children: [jsx('strong', { children: model }), count > 1 ? ` ×${count}` : null,
+      description ? jsx('span', { style: { ...S.choiceHint, color: colour }, children: ` · ${description}` }) : null] }),
+    jsx('span', { style: { ...S.small, textAlign: 'right' }, children: [fmtAgo(e.at, now), fmtCost(e.cost)].filter(Boolean).join(' · ') })
+  ] }, `${e.at}-${i}`)
+}
+
 /** Pure view of one chat's status. All behaviour comes in through props. */
 export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
   const { data, error, saving, loading, disabled } = state
   const head = jsxs('div', { style: S.head, children: [
-    jsx('h2', { style: S.kicker, children: 'Model routing' }),
+    jsx('h2', { style: S.now, children: 'Chat quality' }),
     jsx('button', { type: 'button', style: S.btn, disabled: loading || Boolean(disabled), onClick: onRefresh, 'aria-label': 'Refresh routing status', children: loading ? '↻ …' : '↻ Refresh' })
   ] })
   const edge = jsx('span', { style: S.edge, 'aria-hidden': true })
@@ -295,12 +321,11 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
 
   const custom = Boolean(data.roles)
   const stale = !custom && data.updated !== null && now - data.updated > STALE_S
+  const { runs, choices } = splitActivity(data.events)
   const switchLabel = custom ? 'Skip metered routes' : 'Subscriptions only'
   const switchHint = custom ? LOCAL_COPY : data.metered_enabled ? 'Skip paid OpenRouter workers' : 'Metered routing is disabled for this profile'
   return jsxs('div', { 'aria-busy': saving, children: [
     edge, head,
-    jsxs('p', { style: S.now, children: [jsx('span', { style: { ...S.dot(chipColour(data)), display: 'inline-block', marginRight: '0.5rem' }, 'aria-hidden': true }), chipLabel(data)] }),
-    jsx('p', { style: S.reason, children: data.reason || 'No reason recorded yet.' }),
     jsx('div', { role: 'radiogroup', 'aria-label': 'Quality mode for this chat', style: S.group, children: MODES.map(m => {
       const on = data.selected === m.key, colour = TIER_COLOUR[m.key] || A.accent3
       return jsxs('button', {
@@ -317,20 +342,21 @@ export function PopoverBody({ state, now, onPick, onToggle, onRefresh }) {
         jsx('span', { style: S.track(data.subscriptions_only), 'aria-hidden': true, children: jsx('span', { style: S.knob(data.subscriptions_only) }) })]
     }),
     err,
-    stale ? jsx('p', { style: S.warn, children: 'Usage data is out of date. Select Refresh to check for an update.' }) : null,
-    ...(custom ? configuredRoles(data.roles, data.metered_enabled) : stockUsage(data.usage, now)),
-    jsx('h3', { style: S.h, children: 'Recent model events' }),
-    data.events.length
-      ? jsx('ul', { style: S.events, children: data.events.map((e, i) => {
-        const failed = eventFailed(e), verified = ['Ran', 'Verified run'].includes(eventKind(e))
-        return jsxs('li', { style: i ? S.event : { ...S.event, borderTop: 0 }, children: [
-          jsxs('span', { children: [jsx('span', { style: S.tag(failed ? A.crit : verified ? A.ok : A.info), children: failed ? 'Failed run' : eventKind(e) }), jsx('strong', { children: (!custom && names[e.model]) || String(e.model ?? cap(String(e.chosen ?? ''))) })] }),
-          jsx('span', { style: S.small, children: [fmtAgo(e.at, now), fmtCost(e.cost)].filter(Boolean).join(' · ') }),
-          e.reason ? jsx('span', { style: { ...S.choiceHint, gridColumn: '1 / -1' }, children: e.requested && e.chosen !== e.requested ? `${cap(e.requested)} → ${cap(e.chosen)} · ${e.reason}` : e.reason }) : null
-        ] }, `${e.at}-${i}`)
-      }) })
-      : jsx('p', { style: S.choiceHint, children: 'No model events for this chat yet.' }),
-    jsx('p', { style: S.note, children: 'Changes apply starting with your next message.' })
+    jsx('p', { style: S.note, children: 'Changes apply to your next message.' }),
+    jsxs('details', { style: S.details, children: [
+      jsx('summary', { style: S.summary, children: custom ? 'Configured roles' : stale ? 'Usage · out of date' : 'Usage' }),
+      ...(custom ? configuredRoles(data.roles, data.metered_enabled) : stockUsage(data.usage, now))
+    ] }),
+    jsxs('details', { style: S.details, children: [
+      jsx('summary', { style: S.summary, children: 'Model activity' }),
+      data.reason && jsx('p', { style: S.note, children: data.reason }),
+      runs.length ? jsx('ul', { style: S.events, 'aria-label': 'Recent subagent runs', children: runs.map((e, i) => ActivityRow(e, now, i, 1, custom)) }) : jsx('p', { style: S.note, children: 'No recent subagent runs.' }),
+      choices.length ? jsxs('details', { style: S.details, children: [
+        jsx('summary', { style: S.summary, children: 'Model choices' }),
+        jsx('p', { style: S.note, children: 'A choice does not confirm the model ran.' }),
+        jsx('ul', { style: S.events, 'aria-label': 'Recent model choices', children: choices.map(({ event, count }, i) => ActivityRow(event, now, i, count, custom)) })
+      ] }) : null
+    ] })
   ] })
 }
 
